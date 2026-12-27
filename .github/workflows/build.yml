@@ -1,12 +1,9 @@
-name: Build UberJudge (arm64e RootHide)
-# arm64e 新版 ABI 必須 macOS + Xcode clang；不要改成 ubuntu runner。
-on:
-  workflow_dispatch:
-  push:
-    paths: ["**"]
-
+name: build
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
 jobs:
-  build:
+  deb:
     strategy:
       fail-fast: false
       matrix:
@@ -14,35 +11,27 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install ldid
-        run: brew install ldid xz
-
-      - name: Install RootHide Theos
+      - name: Install tools
+        run: brew install ldid dpkg make
+      - name: Get RootHide Theos
+        run: git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
+      - name: Build
         run: |
-          git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
-          git clone --depth 1 https://github.com/theos/sdks.git /tmp/sdks
-          mkdir -p "$HOME/theos/sdks"
-          cp -R /tmp/sdks/iPhoneOS16.5.sdk "$HOME/theos/sdks/"
-          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
-
-      - name: Build package
-        env:
-          THEOS_PACKAGE_SCHEME: roothide
-          ARCHS: arm64e
-          TARGET: iphone:clang:latest:15.0
+          export THEOS="$HOME/theos" PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
+          make clean package FINALPACKAGE=1
+      - name: Check arm64e new ABI
         run: |
-          make package FINALPACKAGE=1
-          ls -l packages/
-          shasum -a 256 packages/*.deb
-
-      - name: Verify architecture
-        run: |
-          ls -l packages/*.deb
-          for deb in packages/*.deb; do echo "$deb"; echo "$deb" | grep -q arm64e; done
-
-      - name: Upload deb
-        uses: actions/upload-artifact@v4
+          mkdir out && dpkg-deb -x packages/*.deb out
+          python3 - "$(find out -name UberJudgeTest.dylib)" <<'PY'
+          import struct, sys
+          b = open(sys.argv[1], 'rb').read()
+          off = struct.unpack('>I', b[16:20])[0] if b[:4] == b'\xca\xfe\xba\xbe' else 0
+          cpu, sub = struct.unpack('<II', b[off+4:off+12])
+          print(hex(cpu), hex(sub))
+          assert cpu == 0x100000c and sub & 0xffffff == 2 and sub & 0x80000000, "not new-ABI arm64e"
+          PY
+          shasum -a 256 packages/*.deb; ls -l packages
+      - uses: actions/upload-artifact@v4
         with:
-          name: UberJudge-deb-${{ matrix.os }}
+          name: deb-${{ matrix.os }}
           path: packages/*.deb

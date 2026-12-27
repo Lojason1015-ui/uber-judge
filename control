@@ -1,9 +1,9 @@
-Package: com.pepper.uberjudge
-Name: UberJudge
-Version: 0.1.0
-Architecture: iphoneos-arm64e
-Description: Uber 派單判單測試版：浮動按鈕按一下抓畫面讀金額/分鐘/公里/加成/加單，不自動點、不記錄姓名地址
-Maintainer: Pepper
-Author: Pepper
+Package: com.pandajudge.ubertest
+Name: UberJudgeTest
+Version: 0.2.0
+Architecture: iphoneos-arm
+Description: Uber 接單卡判單測試（只顯示，不接單）
+Maintainer: PandaJudge
+Author: PandaJudge
 Section: Tweaks
-Depends: firmware (>= 15.0)
+Depends: mobilesubstrate, firmware (>= 15.0)
