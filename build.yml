@@ -1,0 +1,41 @@
+name: Build UberJudge (arm64e RootHide)
+# arm64e 新版 ABI 必須 macOS + Xcode clang；不要改成 ubuntu runner。
+on:
+  workflow_dispatch:
+  push:
+    paths: ["**"]
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ldid
+        run: brew install ldid xz
+
+      - name: Install RootHide Theos
+        run: |
+          git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
+          git clone https://github.com/roothide/headers.git "$HOME/theos/vendor/include"
+          git clone https://github.com/roothide/lib.git "$HOME/theos/vendor/lib"
+          git clone --depth 1 https://github.com/theos/sdks.git /tmp/sdks
+          mkdir -p "$HOME/theos/sdks"
+          cp -R /tmp/sdks/iPhoneOS16.5.sdk "$HOME/theos/sdks/"
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+
+      - name: Build package
+        env:
+          THEOS_PACKAGE_SCHEME: roothide
+          ARCHS: arm64e
+          TARGET: iphone:clang:latest:15.0
+        run: |
+          make package FINALPACKAGE=1
+          ls -l packages/
+          shasum -a 256 packages/*.deb
+
+      - name: Upload deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: UberJudge-deb
+          path: packages/*.deb
