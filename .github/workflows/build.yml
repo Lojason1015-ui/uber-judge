@@ -21,8 +21,6 @@ jobs:
       - name: Install RootHide Theos
         run: |
           git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
-          git clone https://github.com/roothide/headers.git "$HOME/theos/vendor/include"
-          git clone https://github.com/roothide/lib.git "$HOME/theos/vendor/lib"
           git clone --depth 1 https://github.com/theos/sdks.git /tmp/sdks
           mkdir -p "$HOME/theos/sdks"
           cp -R /tmp/sdks/iPhoneOS16.5.sdk "$HOME/theos/sdks/"
