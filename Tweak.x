@@ -28,6 +28,8 @@ static BOOL logAppend(NSString *line){
     return YES;
 }
 
+static NSString *uiPath(void){ return [kDir stringByAppendingPathComponent:@"ui.plist"]; } // 只記兩個開關
+
 @interface UPWindow : UIWindow @end
 @implementation UPWindow
 - (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)e { // 只有按鈕和浮框吃觸控
@@ -42,7 +44,9 @@ static BOOL logAppend(NSString *line){
 @property(nonatomic, strong) UPWindow *win;
 @property(nonatomic, strong) UIButton *button, *box, *took, *passed; // 我接了／我拒了（只記錄）
 @property(nonatomic, copy) NSString *cardTime;
-@property(nonatomic) BOOL busy;
+@property(nonatomic) BOOL busy, mini, closed; // 縮小／關閉（只是藏起來）
+@property(nonatomic, strong) UIButton *tab;    // 關閉後右邊的小條，長按叫回
+@property(nonatomic, strong) UIView *menu;
 @property(nonatomic, strong) NSDate *since; // 等單起點
 @property(nonatomic, strong) NSTimer *timer;
 @end
@@ -70,8 +74,13 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.button.titleLabel.font = [UIFont boldSystemFontOfSize:14];
     self.button.titleLabel.numberOfLines = 2;
     self.button.titleLabel.textAlignment = NSTextAlignmentCenter;
-    [self.button addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(reset:)]];
-    [self.button addTarget:self action:@selector(read) forControlEvents:UIControlEventTouchUpInside];
+    UITapGestureRecognizer *once = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(read)];
+    UITapGestureRecognizer *twice = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleMini)];
+    twice.numberOfTapsRequired = 2;
+    [once requireGestureRecognizerToFail:twice]; // 雙擊時不要順便判單
+    [self.button addGestureRecognizer:once];
+    [self.button addGestureRecognizer:twice];
+    [self.button addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(openMenu:)]];
     [self.button addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)]];
     [root addSubview:self.button];
 
@@ -92,11 +101,63 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.passed = [self mark:@"我拒了" x:30 + half width:half];
     [root addSubview:self.took];
     [root addSubview:self.passed];
+    self.tab = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.tab.frame = CGRectMake(UIScreen.mainScreen.bounds.size.width - 14, 160, 14, 60);
+    self.tab.layer.cornerRadius = 6;
+    self.tab.backgroundColor = [UIColor colorWithWhite:0.5 alpha:0.5];
+    [self.tab addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(restore:)]];
+    [root addSubview:self.tab];
+    NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile:uiPath()];
+    self.mini = [saved[@"mini"] boolValue];
+    self.closed = [saved[@"closed"] boolValue];
     self.since = NSDate.date;
-    [self tick];
+    [self apply];
     self.timer = [NSTimer scheduledTimerWithTimeInterval:5 target:self selector:@selector(tick) userInfo:nil repeats:YES];
     self.win.hidden = NO;
     return YES;
+}
+- (void)save {
+    [NSFileManager.defaultManager createDirectoryAtPath:kDir withIntermediateDirectories:YES attributes:nil error:NULL];
+    [@{@"mini": @(self.mini), @"closed": @(self.closed)} writeToFile:uiPath() atomically:YES];
+}
+- (void)apply { // 依兩個開關更新外觀
+    CGPoint at = self.button.center;
+    CGFloat d = self.mini ? 36 : 60;
+    self.button.bounds = CGRectMake(0, 0, d, d);
+    self.button.center = at;
+    self.button.layer.cornerRadius = d / 2;
+    self.button.hidden = self.closed;
+    self.tab.hidden = !self.closed;
+    [self tick];
+}
+- (void)toggleMini { self.mini = !self.mini; [self closeMenu]; [self apply]; [self save]; }
+- (void)closeMenu { [self.menu removeFromSuperview]; self.menu = nil; }
+- (void)openMenu:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan) return;
+    [self closeMenu];
+    [self dismiss];
+    CGRect b = UIScreen.mainScreen.bounds;
+    CGFloat x = MIN(MAX(self.button.center.x - 80, 8), b.size.width - 168);
+    CGFloat y = MIN(CGRectGetMaxY(self.button.frame) + 8, b.size.height - 180);
+    self.menu = [[UIView alloc] initWithFrame:CGRectMake(x, y, 160, 156)];
+    NSArray *titles = @[@"等單歸零", @"關閉浮標", @"取消"];
+    SEL actions[] = { @selector(reset), @selector(closeFloat), @selector(closeMenu) };
+    for (NSUInteger i = 0; i < 3; i++) {
+        UIButton *m = [UIButton buttonWithType:UIButtonTypeCustom];
+        m.frame = CGRectMake(0, i * 54, 160, 48);
+        m.layer.cornerRadius = 12;
+        m.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.95];
+        m.titleLabel.font = [UIFont boldSystemFontOfSize:20];
+        [m setTitle:titles[i] forState:UIControlStateNormal];
+        [m addTarget:self action:actions[i] forControlEvents:UIControlEventTouchUpInside];
+        [self.menu addSubview:m];
+    }
+    [self.button.superview addSubview:self.menu];
+}
+- (void)closeFloat { self.closed = YES; [self closeMenu]; [self dismiss]; [self apply]; [self save]; }
+- (void)restore:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan) return;
+    self.closed = NO; [self apply]; [self save];
 }
 - (UIButton *)mark:(NSString *)title x:(CGFloat)x width:(CGFloat)w {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -125,13 +186,13 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 - (int)waited { return (int)(MAX(-self.since.timeIntervalSinceNow, 0) / 60); }
 - (void)tick {
     int w = [self waited];
-    [self.button setTitle:[NSString stringWithFormat:@"等%d分\n≥%.0f", w, UPThreshold(rulesNow(), w)] forState:UIControlStateNormal];
+    [self.button setTitle:self.mini ? [NSString stringWithFormat:@"%d", w] : [NSString stringWithFormat:@"等%d分\n≥%.0f", w, UPThreshold(rulesNow(), w)] forState:UIControlStateNormal];
     self.button.backgroundColor = w >= 10 ? [UIColor colorWithRed:0.85 green:0.1 blue:0.1 alpha:0.95] // 紅
         : w >= 5 ? [UIColor colorWithRed:0.85 green:0.4 blue:0 alpha:0.95]                             // 橘
                  : [UIColor colorWithRed:0 green:0.45 blue:0.9 alpha:0.95];
 }
-- (void)reset:(UILongPressGestureRecognizer *)g { // 送完一單或剛上線時長按
-    if (g.state != UIGestureRecognizerStateBegan) return;
+- (void)reset { // 送完一單或剛上線：長按選單裡點
+    [self closeMenu];
     BOOL saved = logAppend(UPResetLine(stamp(), -self.since.timeIntervalSinceNow));
     self.since = NSDate.date;
     [self tick];
@@ -182,6 +243,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.took.hidden = self.passed.hidden = YES;
 }
 - (void)read {
+    [self closeMenu];
     if (self.busy) return;
     self.busy = YES;
     self.win.hidden = YES; // 先藏自己，免得讀到自己的字
