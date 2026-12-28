@@ -61,15 +61,28 @@ int main(void){
     CHECK(UPShadowFlip(60,-1,YES,j)==-1 && UPShadowFlip(60,10,NO,j)==-1);
     // 紀錄
     NSUInteger cols = [[UPLogHeader componentsSeparatedByString:@","] count];
-    CHECK(cols==20);
-    CHECK([UPLogLine(@"T",85,17,4.0,23,NO,UPDecide(R,85,17,4.0,NO,90)) isEqualToString:@"T,判單,85,17,4.0,23,1,0,240.0,345.50,105.5,,1,1.50,不接,0,不接,,,\n"]);
-    CHECK([UPLogLine(@"T",60,8,10,-1,YES,UPDecide(R,60,8,10,YES,0)) isEqualToString:@"T,判單,60,8,10.0,,0,1,360.0,350.00,,,0,0.00,接,0,接,1,,\n"]);
-    CHECK([[UPLogLine(@"T",-1,-1,-1,-1,YES,UPDecide(R,-1,-1,-1,YES,0)) componentsSeparatedByString:@","] count]==cols);
+    CHECK(cols==29);
+    CHECK([UPLogLine(@"T",85,17,4.0,23,NO,UPFlagCash,R,UPDecide(R,85,17,4.0,NO,90)) isEqualToString:@"T,判單,85,17,4.0,23,1,0,240.0,345.50,105.5,,1,1.50,不接,0,不接,,,,62.0,193.5,146.3,133.3,19.6,-1.6,0,1,0\n"]);
+    CHECK([UPLogLine(@"T",60,8,10,-1,YES,5,R,UPDecide(R,60,8,10,YES,0)) isEqualToString:@"T,判單,60,8,10.0,,0,1,360.0,350.00,,,0,0.00,接,0,接,1,,,,290.3,219.5,200.0,13.8,3.8,1,0,1\n"]);
+    CHECK([[UPLogLine(@"T",-1,-1,-1,-1,YES,0,R,UPDecide(R,-1,-1,-1,YES,0)) componentsSeparatedByString:@","] count]==cols);
     NSArray *line = [UPResetLine(@"T",570) componentsSeparatedByString:@","];
     CHECK([line count]==cols && [[line objectAtIndex:12] isEqualToString:@"9"] && [[line objectAtIndex:13] isEqualToString:@"9.50"]);
     line = [UPActualLine(@"T",@"S",YES) componentsSeparatedByString:@","];
-    CHECK([line count]==cols && [[line objectAtIndex:18] isEqualToString:@"S"] && [[line objectAtIndex:19] isEqualToString:@"接\n"]);
-    CHECK([UPActualLine(@"T",@"S",NO) hasSuffix:@",S,拒\n"]);
+    CHECK([line count]==cols && [[line objectAtIndex:18] isEqualToString:@"S"] && [[line objectAtIndex:19] isEqualToString:@"接"]);
+    CHECK([UPActualLine(@"T",@"S",NO) rangeOfString:@",S,拒,"].location!=NSNotFound);
+    // 原價、空車三情境、打平、旗標、熱區接口
+    UPExtra e = UPExtraOf(143,17,23,260);
+    CHECK(e.orig==120); CHECK(fabs(e.k03-8580/26.35)<1e-9); CHECK(fabs(e.k08-8580/34.85)<1e-9); CHECK(fabs(e.k10-8580/38.25)<1e-9);
+    CHECK(fabs(e.breakeven-33)<1e-9); CHECK(fabs(e.budget-11.75)<1e-9); CHECK(!UPMoveHint(e));
+    CHECK(UPMoveHint(UPExtraOf(85,17,23,260))); CHECK(isnan(UPExtraOf(85,-1,23,260).budget) && !UPMoveHint(UPExtraOf(-1,17,-1,260)));
+    CHECK(isnan(UPExtraOf(85,17,-1,260).orig) && isnan(UPExtraOf(20,17,23,260).orig));
+    CHECK(UPParse(card("外送","$153","包含基本報酬加成 $41.00 現金付款","總計 31 分鐘 (10.5 公里)")).flags==UPFlagCash);
+    CHECK(UPParse(card("外送","$85","需上樓\n備註","總計 17 分鐘 (4.0 公里)")).flags==(UPFlagStairs|UPFlagNote));
+    CHECK(UPParse(card("外送","$85","5樓之1","總計 17 分鐘 (4.0 公里)")).flags==UPFlagStairs);
+    CHECK(UPParse(card("外送","$85","文心路","總計 17 分鐘 (4.0 公里)")).flags==0);
+    c = UPParse(card("新增外送訂單","+ $127","包含基本報酬加成 $20.00","總計 + 15 分鐘 (+ 2.0 公里)"));
+    CHECK([UPText(c) isEqualToString:@"【疊單】+$127｜+15分｜+2.0公里\n原價 $107（加成 $20）"]);
+    CHECK(UPHotZone()==-1);
     printf("%d checks, %d failed\n", total, fails);
     [pool drain];
     return fails!=0;
