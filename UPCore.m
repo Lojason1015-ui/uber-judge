@@ -1,36 +1,60 @@
 #import "UPCore.h"
 #include <math.h>
 
+UPRules UPRulesAt(NSTimeInterval epoch){
+    UPRules now = { 350, 260, 4.5, 45, 8, 2.5 }, y2027 = { 364, 269, 4.75, 48, 8, 2.6 };
+    return epoch >= 1798732800 ? y2027 : now;
+}
 double UPRate(double amount, double minutes){
     return (amount < 0 || minutes <= 0) ? -1 : amount * 60.0 / (minutes * 1.25);
 }
-double UPThreshold(int w){ return MAX(260.0, 350.0 - 6.0 * MAX(w, 0)); }
-
-UPJudge UPDecide(double amount, double minutes, double waitSeconds){
+double UPThreshold(UPRules r, int w){ return MAX(r.floor, r.start - r.slope * MAX(w, 0)); }
+static UPVerdict judge(double rate, double threshold, double floor){
+    if (rate < 0) return UPUnknown;
+    if (rate >= threshold - 1e-9) return UPTake;
+    return rate >= floor - 1e-9 ? UPGrey : UPSkip;
+}
+BOOL UPShortPass(UPRules r, double amount, double minutes, double km, BOOL addon){
+    return !addon && amount >= r.shortMin && minutes > 0 && minutes <= r.shortMinutes && km >= 0 && km <= r.shortKm
+        && UPRate(amount, minutes) >= r.floor - 1e-9;
+}
+UPJudge UPDecide(UPRules r, double amount, double minutes, double km, BOOL addon, double waitSeconds){
     UPJudge j;
     j.wait = waitSeconds > 0 ? (int)(waitSeconds / 60) : 0; // 整分鐘，和畫面顯示一致
-    j.threshold = UPThreshold(j.wait);
+    j.rawWait = MAX(waitSeconds, 0) / 60.0;
+    j.threshold = UPThreshold(r, j.wait);
     j.rate = UPRate(amount, minutes);
-    j.more = 0;
-    if (j.rate < 0) j.verdict = UPUnknown;
-    else if (j.rate >= j.threshold - 1e-9) j.verdict = UPTake;
-    else if (j.rate >= 260.0 - 1e-9) {
-        j.verdict = UPGrey;
-        j.more = (int)ceil((350.0 - j.rate) / 6.0 - 1e-9) - j.wait;
-    } else j.verdict = UPSkip;
+    j.shortPass = UPShortPass(r, amount, minutes, km, addon);
+    j.verdict = j.shortPass ? UPTake : judge(j.rate, j.threshold, r.floor);
+    UPRules six = r; six.slope = 6.0;
+    j.old = judge(j.rate, UPThreshold(six, j.wait), r.floor);
+    j.gap = (j.verdict == UPGrey || j.verdict == UPSkip) ? j.threshold - j.rate : 0;
+    j.more = j.verdict == UPGrey ? (int)ceil((r.start - j.rate) / r.slope - 1e-9) - j.wait : 0;
     return j;
 }
 NSString *UPVerdictName(UPVerdict v){
     return v == UPTake ? @"接" : v == UPGrey ? @"灰區" : v == UPSkip ? @"不接" : @"讀不全";
 }
 
-NSString *const UPLogHeader = @"時間,事件,金額,分鐘,公里,加成,加單,時薪,門檻,等單分,判定\n";
+int UPShadowFlip(double amount, double km, BOOL addon, UPJudge j){
+    if (!addon || amount < 0 || km <= 0 || j.verdict == UPUnknown) return -1;
+    return (j.verdict == UPTake && amount / km < 8.0) ? 1 : 0;
+}
+NSString *const UPLogHeader = @"時間,事件,金額,分鐘,公里,加成,含加成,加單,預估時薪,門檻,差,需再等,等單分,原始等單分,判定,短單直通,影子_斜率6,shadow_flip,對應時間,實際接拒\n";
 static NSString *cell(double v, NSString *fmt){ return v < 0 ? @"" : [NSString stringWithFormat:fmt, v]; }
 NSString *UPLogLine(NSString *time, double amount, double minutes, double km, double bonus, BOOL addon, UPJudge j){
-    return [NSString stringWithFormat:@"%@,判單,%@,%@,%@,%@,%d,%@,%.0f,%d,%@\n", time,
+    return [NSString stringWithFormat:@"%@,判單,%@,%@,%@,%@,%d,%d,%@,%.2f,%@,%@,%d,%.2f,%@,%d,%@,%@,,\n", time,
             cell(amount, @"%.0f"), cell(minutes, @"%.0f"), cell(km, @"%.1f"), cell(bonus, @"%.0f"),
-            addon ? 1 : 0, cell(j.rate, @"%.1f"), j.threshold, j.wait, UPVerdictName(j.verdict)];
+            bonus >= 0 ? 1 : 0, addon ? 1 : 0, cell(j.rate, @"%.1f"), j.threshold,
+            j.gap > 0 ? [NSString stringWithFormat:@"%.1f", j.gap] : @"",
+            j.verdict == UPGrey ? [NSString stringWithFormat:@"%d", j.more] : @"",
+            j.wait, j.rawWait, UPVerdictName(j.verdict), j.shortPass ? 1 : 0, UPVerdictName(j.old),
+            cell(UPShadowFlip(amount, km, addon, j), @"%.0f")];
 }
-NSString *UPResetLine(NSString *time, int w){
-    return [NSString stringWithFormat:@"%@,歸零,,,,,,,,%d,\n", time, w];
+NSString *UPResetLine(NSString *time, double waitSeconds){
+    double m = MAX(waitSeconds, 0) / 60.0;
+    return [NSString stringWithFormat:@"%@,歸零,,,,,,,,,,,%d,%.2f,,,,,,\n", time, (int)m, m];
+}
+NSString *UPActualLine(NSString *time, NSString *cardTime, BOOL accepted){
+    return [NSString stringWithFormat:@"%@,實際,,,,,,,,,,,,,,,,,%@,%@\n", time, cardTime, accepted ? @"接" : @"拒"];
 }

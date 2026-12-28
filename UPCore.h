@@ -1,12 +1,26 @@
 // 判單公式與紀錄格式（純計算，可在電腦上測）
 #import <Foundation/Foundation.h>
 typedef enum { UPTake, UPGrey, UPSkip, UPUnknown } UPVerdict;
-typedef struct { UPVerdict verdict; double rate, threshold; int wait, more; } UPJudge; // rate<0 = 算不出；more = 灰區還要等幾分
+typedef struct { double start, floor, slope, shortMin, shortMinutes, shortKm; } UPRules;
+// 台灣時間 2027/1/1 00:00 前：350/260/4.5，直通 45元/8分/2.5公里
+// 之後：364/269/4.75，直通 48元/8分/2.6公里。都沒有寬限、20 分觸底
+UPRules UPRulesAt(NSTimeInterval epoch);
+typedef struct {
+    UPVerdict verdict, old;   // old = 斜率6 的判定（只記錄）
+    BOOL shortPass;           // 短單直通：直接判接
+    double rate, threshold, gap, rawWait; // rawWait = 沒取整的等單分鐘 // rate<0 = 算不出；gap = 門檻-時薪（未達標才 >0）
+    int wait, more;           // more = 灰區還要等幾分
+} UPJudge;
 double UPRate(double amount, double minutes);   // 金額*60/(分鐘*1.25)
-double UPThreshold(int waitMin);                // max(260, 350-6*w)
-UPJudge UPDecide(double amount, double minutes, double waitSeconds);
+double UPThreshold(UPRules r, int waitMin);     // max(floor, start-slope*w)
+// 非加單、金額/分鐘/公里都在直通範圍、時薪不低於地板；任何一欄讀不到就不算
+BOOL UPShortPass(UPRules r, double amount, double minutes, double km, BOOL addon);
+UPJudge UPDecide(UPRules r, double amount, double minutes, double km, BOOL addon, double waitSeconds);
 NSString *UPVerdictName(UPVerdict v);
 extern NSString *const UPLogHeader;
+// 前置過濾影子：只能算加單的「接但每公里<8」。1=會翻成拒，0=不翻，-1=卡片資料不夠
+int UPShadowFlip(double amount, double km, BOOL addon, UPJudge j);
 // 只放數字和固定字詞；-1 的欄位留空
 NSString *UPLogLine(NSString *time, double amount, double minutes, double km, double bonus, BOOL addon, UPJudge j);
-NSString *UPResetLine(NSString *time, int waitMin);
+NSString *UPResetLine(NSString *time, double waitSeconds);
+NSString *UPActualLine(NSString *time, NSString *cardTime, BOOL accepted); // 使用者自己按的接/拒

@@ -7,13 +7,14 @@
 #import "UPCore.h"
 
 static NSString *const kDir = @"/var/mobile/Documents/UberJudge";
+static UPRules rulesNow(void){ return UPRulesAt(NSDate.date.timeIntervalSince1970); }
 static NSString *stamp(void){
     NSDateFormatter *f = [NSDateFormatter new];
     f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
     f.dateFormat = @"yyyy-MM-dd HH:mm:ss";
     return [f stringFromDate:NSDate.date];
 }
-static NSString *logPath(void){ return [kDir stringByAppendingPathComponent:@"log.csv"]; }
+static NSString *logPath(void){ return [kDir stringByAppendingPathComponent:@"log-v023.csv"]; }
 static BOOL logAppend(NSString *line){
     NSFileManager *fm = NSFileManager.defaultManager;
     [fm createDirectoryAtPath:kDir withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -39,7 +40,8 @@ static BOOL logAppend(NSString *line){
 
 @interface UPCtl : NSObject
 @property(nonatomic, strong) UPWindow *win;
-@property(nonatomic, strong) UIButton *button, *box;
+@property(nonatomic, strong) UIButton *button, *box, *took, *passed; // 我接了／我拒了（只記錄）
+@property(nonatomic, copy) NSString *cardTime;
 @property(nonatomic) BOOL busy;
 @property(nonatomic, strong) NSDate *since; // 等單起點
 @property(nonatomic, strong) NSTimer *timer;
@@ -85,11 +87,33 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [self.box addTarget:self action:@selector(dismiss) forControlEvents:UIControlEventTouchUpInside];
     [self.box addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(copyLog:)]];
     [root addSubview:self.box];
+    CGFloat half = (self.box.frame.size.width - 10) / 2;
+    self.took = [self mark:@"我接了" x:20 width:half];
+    self.passed = [self mark:@"我拒了" x:30 + half width:half];
+    [root addSubview:self.took];
+    [root addSubview:self.passed];
     self.since = NSDate.date;
     [self tick];
     self.timer = [NSTimer scheduledTimerWithTimeInterval:5 target:self selector:@selector(tick) userInfo:nil repeats:YES];
     self.win.hidden = NO;
     return YES;
+}
+- (UIButton *)mark:(NSString *)title x:(CGFloat)x width:(CGFloat)w {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+    b.frame = CGRectMake(x, 368, w, 50);
+    b.layer.cornerRadius = 12;
+    b.backgroundColor = [UIColor colorWithWhite:0.25 alpha:0.95];
+    b.titleLabel.font = [UIFont boldSystemFontOfSize:22];
+    [b setTitle:title forState:UIControlStateNormal];
+    [b addTarget:self action:@selector(record:) forControlEvents:UIControlEventTouchUpInside];
+    b.hidden = YES;
+    return b;
+}
+- (void)record:(UIButton *)b { // 不碰 Uber，只寫一行紀錄
+    if (!self.cardTime) return;
+    BOOL saved = logAppend(UPActualLine(stamp(), self.cardTime, b == self.took));
+    self.cardTime = nil;
+    if (saved) [self dismiss]; else [self say:@"紀錄寫入失敗"];
 }
 - (void)drag:(UIPanGestureRecognizer *)g {
     CGPoint d = [g translationInView:self.button.superview];
@@ -101,15 +125,18 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 - (int)waited { return (int)(MAX(-self.since.timeIntervalSinceNow, 0) / 60); }
 - (void)tick {
     int w = [self waited];
-    [self.button setTitle:[NSString stringWithFormat:@"等%d分\n≥%.0f", w, UPThreshold(w)] forState:UIControlStateNormal];
+    [self.button setTitle:[NSString stringWithFormat:@"等%d分\n≥%.0f", w, UPThreshold(rulesNow(), w)] forState:UIControlStateNormal];
+    self.button.backgroundColor = w >= 10 ? [UIColor colorWithRed:0.85 green:0.1 blue:0.1 alpha:0.95] // 紅
+        : w >= 5 ? [UIColor colorWithRed:0.85 green:0.4 blue:0 alpha:0.95]                             // 橘
+                 : [UIColor colorWithRed:0 green:0.45 blue:0.9 alpha:0.95];
 }
 - (void)reset:(UILongPressGestureRecognizer *)g { // 送完一單或剛上線時長按
     if (g.state != UIGestureRecognizerStateBegan) return;
-    BOOL saved = logAppend(UPResetLine(stamp(), [self waited]));
+    BOOL saved = logAppend(UPResetLine(stamp(), -self.since.timeIntervalSinceNow));
     self.since = NSDate.date;
     [self tick];
     AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);
-    [self say:saved ? @"等單歸零\n門檻 350" : @"等單歸零\n紀錄寫入失敗"];
+    [self say:saved ? [NSString stringWithFormat:@"等單歸零\n門檻 %.0f", rulesNow().start] : @"等單歸零\n紀錄寫入失敗"];
 }
 - (void)copyLog:(UILongPressGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateBegan) return;
@@ -119,25 +146,29 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 }
 - (void)show:(UPCard)c {
     if (!c.isCard) { [self say:UPText(c)]; return; }
-    UPJudge j = UPDecide(c.amount, c.minutes, -self.since.timeIntervalSinceNow);
-    NSString *head = j.verdict == UPTake ? @"✅ 接"
-        : j.verdict == UPGrey ? [NSString stringWithFormat:@"灰區\n再等 %d 分可接", j.more]
-        : j.verdict == UPSkip ? @"✖ 不接" : @"讀不全";
+    UPJudge j = UPDecide(rulesNow(), c.amount, c.minutes, c.km, c.addon, -self.since.timeIntervalSinceNow);
+    NSString *head = j.shortPass ? @"✅ 接（短單直通）" : j.verdict == UPTake ? @"✅ 接"
+        : j.verdict == UPGrey ? [NSString stringWithFormat:@"灰區 差 %.0f\n需再等 %d 分", j.gap, j.more]
+        : j.verdict == UPSkip ? [NSString stringWithFormat:@"✖ 不接 差 %.0f", j.gap] : @"讀不全";
     NSString *rate = j.rate < 0 ? @"?" : [NSString stringWithFormat:@"%.0f", j.rate];
-    BOOL saved = logAppend(UPLogLine(stamp(), c.amount, c.minutes, c.km, c.bonus, c.addon, j));
-    [self say:[NSString stringWithFormat:@"%@\n時薪 %@／門檻 %.0f（等%d分）\n%@%@", head, rate, j.threshold, j.wait,
-               UPText(c), saved ? @"" : @"\n紀錄寫入失敗"]];
+    NSString *at = stamp();
+    BOOL saved = logAppend(UPLogLine(at, c.amount, c.minutes, c.km, c.bonus, c.addon, j));
+    [self say:[NSString stringWithFormat:@"%@\n時薪 %@／門檻 %.0f（等%d分）\n%@%@%@", head, rate, j.threshold, j.wait,
+               UPText(c), j.wait >= 10 ? @"\n已等10分以上，換區" : j.wait >= 5 ? @"\n已等5分以上，考慮換區" : @"", saved ? @"" : @"\n紀錄寫入失敗"]];
+    self.cardTime = at;
+    self.took.hidden = self.passed.hidden = NO;
     UIColor *bg = j.verdict == UPTake ? [UIColor colorWithRed:0 green:0.5 blue:0.2 alpha:0.95]
         : j.verdict == UPGrey ? [UIColor colorWithRed:0.6 green:0.45 blue:0 alpha:0.95] : nil;
     if (bg) self.box.backgroundColor = bg;
     if (j.verdict == UPTake) AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);
     [self tick];
 }
-- (void)dismiss { self.box.hidden = YES; }
+- (void)dismiss { self.box.hidden = self.took.hidden = self.passed.hidden = YES; }
 - (void)say:(NSString *)t {
     self.box.backgroundColor = [UIColor colorWithWhite:0 alpha:0.9];
     [self.box setTitle:t forState:UIControlStateNormal];
     self.box.hidden = NO;
+    self.took.hidden = self.passed.hidden = YES;
 }
 - (void)read {
     if (self.busy) return;
