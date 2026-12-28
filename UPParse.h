@@ -4,4 +4,7 @@
 enum { UPFlagStairs = 1, UPFlagCash = 2, UPFlagNote = 4 };
 typedef struct { BOOL isCard, addon; double amount, minutes, km, bonus; int flags; } UPCard;
 UPCard UPParse(NSString *text);      // text：OCR 各行以換行分隔
-NSString *UPText(UPCard c);          // 浮框顯示的字
+NSString *UPText(UPCard c);
+// 手動調整：總額 = 原價 + 加成
+void UPSplit(UPCard c, double *orig, double *bonus);     // 調整起始值；讀不到的當 0
+UPCard UPManual(UPCard c, double orig, double bonus);    // 負數當 0          // 浮框顯示的字

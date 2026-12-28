@@ -41,6 +41,15 @@ UPCard UPParse(NSString *text){
     return c;
 }
 
+void UPSplit(UPCard c, double *orig, double *bonus){
+    *bonus = MAX(c.bonus, 0);
+    *orig = c.amount < 0 ? 0 : MAX(c.amount - *bonus, 0);
+}
+UPCard UPManual(UPCard c, double orig, double bonus){
+    c.bonus = MAX(bonus, 0);
+    c.amount = MAX(orig, 0) + c.bonus;
+    return c;
+}
 static NSString *show(double v, NSString *fmt){ return v < 0 ? @"?" : [NSString stringWithFormat:fmt, v]; }
 NSString *UPText(UPCard c){
     if (!c.isCard) return @"沒看到接受鈕\n不判讀";
