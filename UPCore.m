@@ -40,21 +40,38 @@ int UPShadowFlip(double amount, double km, BOOL addon, UPJudge j){
     if (!addon || amount < 0 || km <= 0 || j.verdict == UPUnknown) return -1;
     return (j.verdict == UPTake && amount / km < 8.0) ? 1 : 0;
 }
-NSString *const UPLogHeader = @"時間,事件,金額,分鐘,公里,加成,含加成,加單,預估時薪,門檻,差,需再等,等單分,原始等單分,判定,短單直通,影子_斜率6,shadow_flip,對應時間,實際接拒\n";
+UPExtra UPExtraOf(double amount, double minutes, double bonus, double floor){
+    UPExtra e = { NAN, NAN, NAN, NAN, NAN, NAN };
+    if (amount >= 0 && bonus >= 0 && amount >= bonus) e.orig = amount - bonus;
+    if (amount < 0 || minutes <= 0) return e;
+    e.k03 = amount * 60.0 / (minutes * (1.25 + 0.3));
+    e.k08 = amount * 60.0 / (minutes * (1.25 + 0.8));
+    e.k10 = amount * 60.0 / (minutes * (1.25 + 1.0));
+    e.breakeven = amount * 60.0 / floor;
+    e.budget = e.breakeven - minutes * 1.25;
+    return e;
+}
+BOOL UPMoveHint(UPExtra e){ return !isnan(e.budget) && e.budget < 9.0; }
+int UPHotZone(void){ return -1; }
+static NSString *num1(double v){ return isnan(v) ? @"" : [NSString stringWithFormat:@"%.1f", v]; }
+NSString *const UPLogHeader = @"時間,事件,金額,分鐘,公里,加成,含加成,加單,預估時薪,門檻,差,需再等,等單分,原始等單分,判定,短單直通,影子_斜率6,shadow_flip,對應時間,實際接拒,原價,時薪_k0.3,時薪_k0.8,時薪_k1.0,打平分,剩餘預算,樓層旗,現金旗,備註旗\n";
 static NSString *cell(double v, NSString *fmt){ return v < 0 ? @"" : [NSString stringWithFormat:fmt, v]; }
-NSString *UPLogLine(NSString *time, double amount, double minutes, double km, double bonus, BOOL addon, UPJudge j){
-    return [NSString stringWithFormat:@"%@,判單,%@,%@,%@,%@,%d,%d,%@,%.2f,%@,%@,%d,%.2f,%@,%d,%@,%@,,\n", time,
+NSString *UPLogLine(NSString *time, double amount, double minutes, double km, double bonus, BOOL addon, int flags, UPRules r, UPJudge j){
+    UPExtra e = UPExtraOf(amount, minutes, bonus, r.floor);
+    return [NSString stringWithFormat:@"%@,判單,%@,%@,%@,%@,%d,%d,%@,%.2f,%@,%@,%d,%.2f,%@,%d,%@,%@,,,%@,%@,%@,%@,%@,%@,%d,%d,%d\n", time,
             cell(amount, @"%.0f"), cell(minutes, @"%.0f"), cell(km, @"%.1f"), cell(bonus, @"%.0f"),
             bonus >= 0 ? 1 : 0, addon ? 1 : 0, cell(j.rate, @"%.1f"), j.threshold,
             j.gap > 0 ? [NSString stringWithFormat:@"%.1f", j.gap] : @"",
             j.verdict == UPGrey ? [NSString stringWithFormat:@"%d", j.more] : @"",
             j.wait, j.rawWait, UPVerdictName(j.verdict), j.shortPass ? 1 : 0, UPVerdictName(j.old),
-            cell(UPShadowFlip(amount, km, addon, j), @"%.0f")];
+            cell(UPShadowFlip(amount, km, addon, j), @"%.0f"),
+            num1(e.orig), num1(e.k03), num1(e.k08), num1(e.k10), num1(e.breakeven), num1(e.budget),
+            (flags & 1) ? 1 : 0, (flags & 2) ? 1 : 0, (flags & 4) ? 1 : 0];
 }
 NSString *UPResetLine(NSString *time, double waitSeconds){
     double m = MAX(waitSeconds, 0) / 60.0;
-    return [NSString stringWithFormat:@"%@,歸零,,,,,,,,,,,%d,%.2f,,,,,,\n", time, (int)m, m];
+    return [NSString stringWithFormat:@"%@,歸零,,,,,,,,,,,%d,%.2f,,,,,,,,,,,,,,,\n", time, (int)m, m];
 }
 NSString *UPActualLine(NSString *time, NSString *cardTime, BOOL accepted){
-    return [NSString stringWithFormat:@"%@,實際,,,,,,,,,,,,,,,,,%@,%@\n", time, cardTime, accepted ? @"接" : @"拒"];
+    return [NSString stringWithFormat:@"%@,實際,,,,,,,,,,,,,,,,,%@,%@,,,,,,,,,\n", time, cardTime, accepted ? @"接" : @"拒"];
 }

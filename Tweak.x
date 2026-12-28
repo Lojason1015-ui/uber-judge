@@ -14,7 +14,7 @@ static NSString *stamp(void){
     f.dateFormat = @"yyyy-MM-dd HH:mm:ss";
     return [f stringFromDate:NSDate.date];
 }
-static NSString *logPath(void){ return [kDir stringByAppendingPathComponent:@"log-v023.csv"]; }
+static NSString *logPath(void){ return [kDir stringByAppendingPathComponent:@"log-v024.csv"]; }
 static BOOL logAppend(NSString *line){
     NSFileManager *fm = NSFileManager.defaultManager;
     [fm createDirectoryAtPath:kDir withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -76,10 +76,10 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [root addSubview:self.button];
 
     self.box = [UIButton buttonWithType:UIButtonTypeCustom]; // 點一下收起
-    self.box.frame = CGRectMake(20, 60, UIScreen.mainScreen.bounds.size.width - 40, 300);
+    self.box.frame = CGRectMake(20, 60, UIScreen.mainScreen.bounds.size.width - 40, 380);
     self.box.layer.cornerRadius = 16;
     self.box.backgroundColor = [UIColor colorWithWhite:0 alpha:0.9];
-    self.box.titleLabel.font = [UIFont boldSystemFontOfSize:26];
+    self.box.titleLabel.font = [UIFont boldSystemFontOfSize:22];
     self.box.titleLabel.adjustsFontSizeToFitWidth = YES;
     self.box.titleLabel.numberOfLines = 0;
     self.box.titleLabel.textAlignment = NSTextAlignmentCenter;
@@ -100,7 +100,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 }
 - (UIButton *)mark:(NSString *)title x:(CGFloat)x width:(CGFloat)w {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-    b.frame = CGRectMake(x, 368, w, 50);
+    b.frame = CGRectMake(x, 448, w, 50);
     b.layer.cornerRadius = 12;
     b.backgroundColor = [UIColor colorWithWhite:0.25 alpha:0.95];
     b.titleLabel.font = [UIFont boldSystemFontOfSize:22];
@@ -152,9 +152,20 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
         : j.verdict == UPSkip ? [NSString stringWithFormat:@"✖ 不接 差 %.0f", j.gap] : @"讀不全";
     NSString *rate = j.rate < 0 ? @"?" : [NSString stringWithFormat:@"%.0f", j.rate];
     NSString *at = stamp();
-    BOOL saved = logAppend(UPLogLine(at, c.amount, c.minutes, c.km, c.bonus, c.addon, j));
-    [self say:[NSString stringWithFormat:@"%@\n時薪 %@／門檻 %.0f（等%d分）\n%@%@%@", head, rate, j.threshold, j.wait,
-               UPText(c), j.wait >= 10 ? @"\n已等10分以上，換區" : j.wait >= 5 ? @"\n已等5分以上，考慮換區" : @"", saved ? @"" : @"\n紀錄寫入失敗"]];
+    BOOL saved = logAppend(UPLogLine(at, c.amount, c.minutes, c.km, c.bonus, c.addon, c.flags, rulesNow(), j));
+    UPExtra e = UPExtraOf(c.amount, c.minutes, c.bonus, rulesNow().floor);
+    NSMutableString *msg = [NSMutableString stringWithFormat:@"%@\n時薪 %@／門檻 %.0f（等%d分）\n%@",
+                            head, rate, j.threshold, j.wait, UPText(c)];
+    if (!isnan(e.budget)) {
+        [msg appendFormat:@"\n空車 0.3:%.0f 0.8:%.0f 1.0:%.0f", e.k03, e.k08, e.k10];
+        [msg appendFormat:@"\n打平 %.0f 分／剩 %.0f 分", e.breakeven, e.budget];
+        if (UPMoveHint(e)) [msg appendString:@"\n剩不到9分，送達區冷就換區"];
+    }
+    if (c.flags) [msg appendFormat:@"\n⚠%@%@%@", c.flags & UPFlagStairs ? @" 樓層" : @"",
+                  c.flags & UPFlagCash ? @" 收現金" : @"", c.flags & UPFlagNote ? @" 備註" : @""];
+    if (j.wait >= 5) [msg appendString:j.wait >= 10 ? @"\n已等10分以上，換區" : @"\n已等5分以上，考慮換區"];
+    if (!saved) [msg appendString:@"\n紀錄寫入失敗"];
+    [self say:msg];
     self.cardTime = at;
     self.took.hidden = self.passed.hidden = NO;
     UIColor *bg = j.verdict == UPTake ? [UIColor colorWithRed:0 green:0.5 blue:0.2 alpha:0.95]
@@ -181,7 +192,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
         if (!shot.CGImage) { self.busy = NO; [self say:f ? @"抓圖失敗" : @"抓圖失敗\n系統沒有這個函式"]; return; }
         [self say:@"讀取中"];
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-            UPCard card = { NO, NO, -1, -1, -1, -1 };
+            UPCard card = { NO, NO, -1, -1, -1, -1, 0 };
             BOOL ok;
             @autoreleasepool {
                 VNRecognizeTextRequest *req = [VNRecognizeTextRequest new];

@@ -20,7 +20,17 @@ NSString *UPVerdictName(UPVerdict v);
 extern NSString *const UPLogHeader;
 // 前置過濾影子：只能算加單的「接但每公里<8」。1=會翻成拒，0=不翻，-1=卡片資料不夠
 int UPShadowFlip(double amount, double km, BOOL addon, UPJudge j);
-// 只放數字和固定字詞；-1 的欄位留空
-NSString *UPLogLine(NSString *time, double amount, double minutes, double km, double bonus, BOOL addon, UPJudge j);
+// 以下只供顯示和紀錄，不影響判定。讀不到 = NAN
+typedef struct {
+    double orig;          // 總額 − 基本報酬加成
+    double k03, k08, k10; // 空車 = k×卡片分鐘：金額×60÷(分鐘×(1.25+k))
+    double breakeven;     // 打平分鐘：時薪剛好等於地板的總時間
+    double budget;        // 剩餘預算 = 打平分鐘 − 分鐘×1.25
+} UPExtra;
+UPExtra UPExtraOf(double amount, double minutes, double bonus, double floor);
+BOOL UPMoveHint(UPExtra e); // 剩餘預算不到 9 分
+int UPHotZone(void);        // 拖餐熱區接口：尚未實作，一律 -1（不知道）
+// 只放數字和固定字詞；-1 的欄位留空。flags：1 樓層、2 現金、4 備註
+NSString *UPLogLine(NSString *time, double amount, double minutes, double km, double bonus, BOOL addon, int flags, UPRules r, UPJudge j);
 NSString *UPResetLine(NSString *time, double waitSeconds);
 NSString *UPActualLine(NSString *time, NSString *cardTime, BOOL accepted); // 使用者自己按的接/拒
