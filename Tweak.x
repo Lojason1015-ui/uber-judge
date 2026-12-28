@@ -7,15 +7,15 @@
 #import "UPCore.h"
 
 static NSString *const kDir = @"/var/mobile/Documents/UberJudge";
-static double gStart = UPDefaultStart, gFloor = UPDefaultFloor; // 設定頁可調
-static UPRules rulesNow(void){ return UPRulesWith(UPRulesAt(NSDate.date.timeIntervalSince1970), gStart, gFloor); }
+static UPSettings gSet; // 模式、兩檔門檻、空窗估；設定頁可調
+static NSTimeInterval nowEpoch(void){ return NSDate.date.timeIntervalSince1970; }
 static NSString *stamp(void){
     NSDateFormatter *f = [NSDateFormatter new];
     f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
     f.dateFormat = @"yyyy-MM-dd HH:mm:ss";
     return [f stringFromDate:NSDate.date];
 }
-static NSString *logPath(void){ return [kDir stringByAppendingPathComponent:@"log-v026.csv"]; }
+static NSString *logPath(void){ return [kDir stringByAppendingPathComponent:@"log-v028-3.csv"]; }
 static BOOL logAppend(NSString *line){
     NSFileManager *fm = NSFileManager.defaultManager;
     [fm createDirectoryAtPath:kDir withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -48,7 +48,9 @@ static NSString *uiPath(void){ return [kDir stringByAppendingPathComponent:@"ui.
 @property(nonatomic) BOOL busy, mini, closed; // 縮小／關閉（只是藏起來）
 @property(nonatomic, strong) UIButton *tab;    // 關閉後右邊的小條，長按叫回
 @property(nonatomic, strong) UIView *menu, *settings;
-@property(nonatomic, strong) UILabel *startLabel, *floorLabel;
+@property(nonatomic, strong) UILabel *pandaLabel, *uberLabel, *gapLabel;
+@property(nonatomic, strong) UIButton *modeButton;
+@property(nonatomic, strong) UIView *quick;        // 浮框下方：門檻 −5／+5、空窗 −1／+1
 @property(nonatomic, strong) UIButton *check;       // ✓：展開／收起手動調整
 @property(nonatomic, strong) UIView *adjust;
 @property(nonatomic, strong) UILabel *origLabel, *bonusLabel;
@@ -93,7 +95,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [root addSubview:self.button];
 
     self.box = [UIButton buttonWithType:UIButtonTypeCustom]; // 點一下收起
-    self.box.frame = CGRectMake(20, 60, UIScreen.mainScreen.bounds.size.width - 40, 380);
+    self.box.frame = CGRectMake(20, 60, UIScreen.mainScreen.bounds.size.width - 40, 300);
     self.box.layer.cornerRadius = 16;
     self.box.backgroundColor = [UIColor colorWithWhite:0 alpha:0.9];
     self.box.titleLabel.font = [UIFont boldSystemFontOfSize:22];
@@ -109,6 +111,23 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.passed = [self mark:@"我拒了" x:30 + half width:half];
     [root addSubview:self.took];
     [root addSubview:self.passed];
+    CGFloat q = (self.box.frame.size.width - 18) / 4;
+    self.quick = [[UIView alloc] initWithFrame:CGRectMake(20, 368, self.box.frame.size.width, 50)];
+    NSArray *names = @[@"門檻−5", @"門檻+5", @"空窗−1", @"空窗+1"];
+    for (int i = 0; i < 4; i++) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        b.frame = CGRectMake(i * (q + 6), 0, q, 50);
+        b.tag = i;
+        b.layer.cornerRadius = 12;
+        b.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.95];
+        b.titleLabel.font = [UIFont boldSystemFontOfSize:17];
+        b.titleLabel.adjustsFontSizeToFitWidth = YES;
+        [b setTitle:names[i] forState:UIControlStateNormal];
+        [b addTarget:self action:@selector(bump:) forControlEvents:UIControlEventTouchUpInside];
+        [self.quick addSubview:b];
+    }
+    self.quick.hidden = YES;
+    [root addSubview:self.quick];
     self.tab = [UIButton buttonWithType:UIButtonTypeCustom];
     self.tab.frame = CGRectMake(UIScreen.mainScreen.bounds.size.width - 14, 160, 14, 60);
     self.tab.layer.cornerRadius = 6;
@@ -118,10 +137,12 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile:uiPath()];
     self.mini = [saved[@"mini"] boolValue];
     self.closed = [saved[@"closed"] boolValue];
-    if (saved[@"start"] && saved[@"floor"]) {
-        gStart = [saved[@"start"] doubleValue]; gFloor = [saved[@"floor"] doubleValue];
-        UPAdjust(&gStart, &gFloor, 0, 0); // 檔案值超出範圍就拉回來
-    }
+    gSet = UPDefaults(); // 舊版的 start／floor 不再讀
+    if (saved[@"mode"]) gSet.mode = [saved[@"mode"] intValue];
+    if (saved[@"panda"]) gSet.panda = [saved[@"panda"] doubleValue];
+    if (saved[@"uber"]) gSet.uber = [saved[@"uber"] doubleValue];
+    if (saved[@"gap"]) gSet.gap = [saved[@"gap"] doubleValue];
+    gSet = UPClamp(gSet);
     self.check = [UIButton buttonWithType:UIButtonTypeCustom];
     self.check.frame = CGRectMake(CGRectGetMaxX(self.box.frame) - 52, CGRectGetMinY(self.box.frame) + 8, 44, 44);
     self.check.layer.cornerRadius = 22;
@@ -138,7 +159,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 }
 - (void)save {
     [NSFileManager.defaultManager createDirectoryAtPath:kDir withIntermediateDirectories:YES attributes:nil error:NULL];
-    [@{@"mini": @(self.mini), @"closed": @(self.closed), @"start": @(gStart), @"floor": @(gFloor)}
+    [@{@"mini": @(self.mini), @"closed": @(self.closed), @"mode": @(gSet.mode), @"panda": @(gSet.panda), @"uber": @(gSet.uber), @"gap": @(gSet.gap)}
         writeToFile:uiPath() atomically:YES];
 }
 - (void)apply { // 依兩個開關更新外觀
@@ -158,14 +179,14 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [self closeMenu];
     [self dismiss];
     CGRect b = UIScreen.mainScreen.bounds;
-    CGFloat x = MIN(MAX(self.button.center.x - 80, 8), b.size.width - 168);
-    CGFloat y = MIN(CGRectGetMaxY(self.button.frame) + 8, b.size.height - 240);
-    self.menu = [[UIView alloc] initWithFrame:CGRectMake(x, y, 160, 210)];
-    NSArray *titles = @[@"等單歸零", @"設定", @"關閉浮標", @"取消"];
-    SEL actions[] = { @selector(reset), @selector(openSettings), @selector(closeFloat), @selector(closeMenu) };
-    for (NSUInteger i = 0; i < 4; i++) {
+    CGFloat x = MIN(MAX(self.button.center.x - 105, 8), b.size.width - 218);
+    CGFloat y = MIN(CGRectGetMaxY(self.button.frame) + 8, b.size.height - 300);
+    self.menu = [[UIView alloc] initWithFrame:CGRectMake(x, y, 210, 264)];
+    NSArray *titles = @[@"等單歸零", [NSString stringWithFormat:@"模式：%s", UPModeName(gSet.mode)], @"設定", @"關閉浮標", @"取消"];
+    SEL actions[] = { @selector(reset), @selector(toggleMode), @selector(openSettings), @selector(closeFloat), @selector(closeMenu) };
+    for (NSUInteger i = 0; i < 5; i++) {
         UIButton *m = [UIButton buttonWithType:UIButtonTypeCustom];
-        m.frame = CGRectMake(0, i * 54, 160, 48);
+        m.frame = CGRectMake(0, i * 54, 210, 48);
         m.layer.cornerRadius = 12;
         m.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.95];
         m.titleLabel.font = [UIFont boldSystemFontOfSize:20];
@@ -199,41 +220,62 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [self.settings addSubview:l];
     return l;
 }
+- (void)toggleMode {
+    BOOL fromMenu = self.menu != nil;
+    gSet.mode = gSet.mode == UPModeUber ? UPModePanda : UPModeUber;
+    [self closeMenu];
+    [self refreshSettings]; [self tick]; [self save];
+    if (fromMenu) [self say:[NSString stringWithFormat:@"模式：%s\n目前門檻 %.0f", UPModeName(gSet.mode), UPThreshold(gSet, [self waited])]];
+}
 - (void)openSettings {
     [self closeMenu];
     [self dismiss];
+    [self closeSettings];
     CGFloat w = UIScreen.mainScreen.bounds.size.width - 40;
-    self.settings = [[UIView alloc] initWithFrame:CGRectMake(20, 100, w, 250)];
+    self.settings = [[UIView alloc] initWithFrame:CGRectMake(20, 100, w, 360)];
     self.settings.backgroundColor = [UIColor colorWithWhite:0 alpha:0.92];
     self.settings.layer.cornerRadius = 16;
-    [self panelButton:@"−5" frame:CGRectMake(12, 16, 64, 52) action:@selector(startDown)];
-    [self panelButton:@"+5" frame:CGRectMake(w - 76, 16, 64, 52) action:@selector(startUp)];
-    self.startLabel = [self valueLabel:CGRectMake(80, 16, w - 160, 52)];
-    [self panelButton:@"−5" frame:CGRectMake(12, 80, 64, 52) action:@selector(floorDown)];
-    [self panelButton:@"+5" frame:CGRectMake(w - 76, 80, 64, 52) action:@selector(floorUp)];
-    self.floorLabel = [self valueLabel:CGRectMake(80, 80, w - 160, 52)];
-    [self panelButton:@"恢復預設" frame:CGRectMake(12, 148, w - 24, 40) action:@selector(defaults)];
-    [self panelButton:@"完成" frame:CGRectMake(12, 198, w - 24, 40) action:@selector(closeSettings)];
+    self.modeButton = [self panelButton:@"" frame:CGRectMake(12, 12, w - 24, 44) action:@selector(toggleMode)];
+    SEL down[] = { @selector(pandaDown), @selector(uberDown), @selector(gapDown) };
+    SEL up[] = { @selector(pandaUp), @selector(uberUp), @selector(gapUp) };
+    for (int i = 0; i < 3; i++) {
+        CGFloat y = 68 + i * 64;
+        [self panelButton:(i < 2 ? @"−5" : @"−1") frame:CGRectMake(12, y, 64, 52) action:down[i]];
+        [self panelButton:(i < 2 ? @"+5" : @"+1") frame:CGRectMake(w - 76, y, 64, 52) action:up[i]];
+        UILabel *l = [self valueLabel:CGRectMake(80, y, w - 160, 52)];
+        l.adjustsFontSizeToFitWidth = YES;
+        if (i == 0) self.pandaLabel = l; else if (i == 1) self.uberLabel = l; else self.gapLabel = l;
+    }
+    [self panelButton:@"恢復預設" frame:CGRectMake(12, 260, w - 24, 40) action:@selector(defaults)];
+    [self panelButton:@"完成" frame:CGRectMake(12, 308, w - 24, 40) action:@selector(closeSettings)];
     [self.button.superview addSubview:self.settings];
     [self refreshSettings];
 }
 - (void)refreshSettings {
-    self.startLabel.text = [NSString stringWithFormat:@"門檻 %.0f", gStart];
-    self.floorLabel.text = [NSString stringWithFormat:@"地板 %.0f", gFloor];
+    [self.modeButton setTitle:[NSString stringWithFormat:@"模式：%s（點我切換）", UPModeName(gSet.mode)] forState:UIControlStateNormal];
+    self.pandaLabel.text = [NSString stringWithFormat:@"熊貓可跑 %.0f", gSet.panda];
+    self.uberLabel.text = [NSString stringWithFormat:@"只跑Uber %.0f", gSet.uber];
+    self.gapLabel.text = [NSString stringWithFormat:@"空窗估 %.0f 分", gSet.gap];
 }
-- (void)changeStart:(double)s floor:(double)f {
-    UPAdjust(&gStart, &gFloor, s, f);
+- (void)changePanda:(double)p uber:(double)u gap:(double)g {
+    gSet.panda += p; gSet.uber += u; gSet.gap += g;
+    gSet = UPClamp(gSet);
     [self refreshSettings]; [self tick]; [self save];
 }
-- (void)startDown { [self changeStart:-5 floor:0]; }
-- (void)startUp { [self changeStart:5 floor:0]; }
-- (void)floorDown { [self changeStart:0 floor:-5]; }
-- (void)floorUp { [self changeStart:0 floor:5]; }
-- (void)defaults { gStart = UPDefaultStart; gFloor = UPDefaultFloor; [self changeStart:0 floor:0]; }
+- (void)pandaDown { [self changePanda:-5 uber:0 gap:0]; }
+- (void)pandaUp { [self changePanda:5 uber:0 gap:0]; }
+- (void)uberDown { [self changePanda:0 uber:-5 gap:0]; }
+- (void)uberUp { [self changePanda:0 uber:5 gap:0]; }
+- (void)gapDown { [self changePanda:0 uber:0 gap:-1]; }
+- (void)gapUp { [self changePanda:0 uber:0 gap:1]; }
+- (void)defaults { // 只還原數字，模式不動
+    int mode = gSet.mode; gSet = UPDefaults(); gSet.mode = mode;
+    [self changePanda:0 uber:0 gap:0];
+}
 - (void)closeSettings { [self.settings removeFromSuperview]; self.settings = nil; }
 - (UIButton *)mark:(NSString *)title x:(CGFloat)x width:(CGFloat)w {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-    b.frame = CGRectMake(x, 448, w, 50);
+    b.frame = CGRectMake(x, 424, w, 50);
     b.layer.cornerRadius = 12;
     b.backgroundColor = [UIColor colorWithWhite:0.25 alpha:0.95];
     b.titleLabel.font = [UIFont boldSystemFontOfSize:22];
@@ -245,7 +287,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 - (void)record:(UIButton *)b { // 不碰 Uber，只寫一行紀錄
     if (!self.cardTime) return;
     [self commitAdjust];
-    BOOL saved = logAppend(UPActualLine(stamp(), self.cardTime, b == self.took));
+    BOOL saved = logAppend(UPActualLine(stamp(), gSet.mode, self.cardTime, b == self.took));
     self.cardTime = nil;
     if (saved) [self dismiss]; else [self say:@"紀錄寫入失敗"];
 }
@@ -259,18 +301,18 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 - (int)waited { return (int)(MAX(-self.since.timeIntervalSinceNow, 0) / 60); }
 - (void)tick {
     int w = [self waited];
-    [self.button setTitle:self.mini ? [NSString stringWithFormat:@"%d", w] : [NSString stringWithFormat:@"等%d分\n≥%.0f", w, UPThreshold(rulesNow(), w)] forState:UIControlStateNormal];
+    [self.button setTitle:self.mini ? [NSString stringWithFormat:@"%d", w] : [NSString stringWithFormat:@"等%d分\n≥%.0f", w, UPThreshold(gSet, w)] forState:UIControlStateNormal];
     self.button.backgroundColor = w >= 10 ? [UIColor colorWithRed:0.85 green:0.1 blue:0.1 alpha:0.95] // 紅
         : w >= 5 ? [UIColor colorWithRed:0.85 green:0.4 blue:0 alpha:0.95]                             // 橘
                  : [UIColor colorWithRed:0 green:0.45 blue:0.9 alpha:0.95];
 }
 - (void)reset { // 送完一單或剛上線：長按選單裡點
     [self closeMenu];
-    BOOL saved = logAppend(UPResetLine(stamp(), -self.since.timeIntervalSinceNow));
+    BOOL saved = logAppend(UPResetLine(stamp(), gSet.mode, -self.since.timeIntervalSinceNow));
     self.since = NSDate.date;
     [self tick];
     AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);
-    [self say:saved ? [NSString stringWithFormat:@"等單歸零\n門檻 %.0f", rulesNow().start] : @"等單歸零\n紀錄寫入失敗"];
+    [self say:saved ? [NSString stringWithFormat:@"等單歸零\n門檻 %.0f", UPThreshold(gSet, 0)] : @"等單歸零\n紀錄寫入失敗"];
 }
 - (void)copyLog:(UILongPressGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateBegan) return;
@@ -279,35 +321,35 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     if (all) UIPasteboard.generalPasteboard.string = all;
     [self say:all ? @"紀錄已複製\n到備忘錄貼上" : @"還沒有紀錄"];
 }
-- (NSString *)render:(UPCard)c judge:(UPJudge)j manual:(BOOL)manual saved:(BOOL)saved {
-    NSString *head = j.shortPass ? @"✅ 接（短單直通）" : j.verdict == UPTake ? @"✅ 接"
-        : j.verdict == UPGrey ? [NSString stringWithFormat:@"灰區 差 %.0f\n需再等 %d 分", j.gap, j.more]
-        : j.verdict == UPSkip ? [NSString stringWithFormat:@"✖ 不接 差 %.0f", j.gap] : @"讀不全";
-    if (manual) head = [head stringByAppendingString:@"（手調）"];
-    NSString *rate = j.rate < 0 ? @"?" : [NSString stringWithFormat:@"%.0f", j.rate];
-    UPExtra e = UPExtraOf(c.amount, c.minutes, c.bonus, rulesNow().floor);
-    NSMutableString *msg = [NSMutableString stringWithFormat:@"%@\n時薪 %@／門檻 %.0f（等%d分）\n%@",
-                            head, rate, j.threshold, j.wait, UPText(c)];
-    if (!isnan(e.budget)) {
-        [msg appendFormat:@"\n空車 0.3:%.0f 0.8:%.0f 1.0:%.0f", e.k03, e.k08, e.k10];
-        [msg appendFormat:@"\n打平 %.0f 分／剩 %.0f 分", e.breakeven, e.budget];
-        if (UPMoveHint(e)) [msg appendString:@"\n剩不到9分，送達區冷就換區"];
-    }
-    if (c.flags) [msg appendFormat:@"\n⚠%@%@%@", c.flags & UPFlagStairs ? @" 樓層" : @"",
+- (NSAttributedString *)render:(UPCard)c judge:(UPJudge)j manual:(BOOL)manual saved:(BOOL)saved {
+    NSString *head = j.verdict == UPTake ? @"接" : j.verdict == UPGrey ? @"灰區" : j.verdict == UPSkip ? @"不接" : @"讀不全";
+    NSString *from = gSet.mode == UPModeUber ? [NSString stringWithFormat:@"（起點 %.0f）", gSet.uber] : @"";
+    NSMutableString *body = [NSMutableString stringWithFormat:@"%@%@\n%@\n%s%@",
+                             UPTypeLabel(j.type), manual ? @"（手調）" : @"", UPFormula(c.amount, c.minutes, j), UPModeName(gSet.mode), from];
+    if (c.flags) [body appendFormat:@"\n⚠%@%@%@", c.flags & UPFlagStairs ? @" 樓層" : @"",
                   c.flags & UPFlagCash ? @" 收現金" : @"", c.flags & UPFlagNote ? @" 備註" : @""];
-    if (j.wait >= 5) [msg appendString:j.wait >= 10 ? @"\n已等10分以上，換區" : @"\n已等5分以上，考慮換區"];
-    if (!saved) [msg appendString:@"\n紀錄寫入失敗"];
-    return msg;
+    if (UPSwitchHint(gSet, j)) [body appendString:@"\n等滿10分：切熊貓"];
+    if (!saved) [body appendString:@"\n紀錄寫入失敗"];
+    NSMutableParagraphStyle *mid = [NSMutableParagraphStyle new];
+    mid.alignment = NSTextAlignmentCenter;
+    NSMutableAttributedString *t = [[NSMutableAttributedString alloc] initWithString:[head stringByAppendingString:@"\n"]
+        attributes:@{NSFontAttributeName: [UIFont boldSystemFontOfSize:56], NSForegroundColorAttributeName: UIColor.whiteColor,
+                     NSParagraphStyleAttributeName: mid}];
+    [t appendAttributedString:[[NSAttributedString alloc] initWithString:body
+        attributes:@{NSFontAttributeName: [UIFont boldSystemFontOfSize:22], NSForegroundColorAttributeName: UIColor.whiteColor,
+                     NSParagraphStyleAttributeName: mid}]];
+    return t;
 }
 - (void)paint:(UPCard)c manual:(BOOL)manual judge:(UPJudge)j saved:(BOOL)saved {
-    [self.box setTitle:[self render:c judge:j manual:manual saved:saved] forState:UIControlStateNormal];
+    [self.box setAttributedTitle:[self render:c judge:j manual:manual saved:saved] forState:UIControlStateNormal];
     self.box.backgroundColor = j.verdict == UPTake ? [UIColor colorWithRed:0 green:0.5 blue:0.2 alpha:0.95]
         : j.verdict == UPGrey ? [UIColor colorWithRed:0.6 green:0.45 blue:0 alpha:0.95]
+        : j.verdict == UPSkip ? [UIColor colorWithRed:0.65 green:0.08 blue:0.08 alpha:0.95]
                               : [UIColor colorWithWhite:0 alpha:0.9];
     self.box.hidden = NO;
 }
 - (UPJudge)judge:(UPCard)c {
-    return UPDecide(rulesNow(), c.amount, c.minutes, c.km, c.addon, self.cardWait);
+    return UPDecide(nowEpoch(), gSet, c.amount, c.minutes, c.km, UPType(c.addon, c.dbl), self.cardWait);
 }
 - (void)show:(UPCard)c {
     if (!c.isCard) { [self say:UPText(c)]; return; }
@@ -316,18 +358,26 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.cardWait = -self.since.timeIntervalSinceNow;
     UPJudge j = [self judge:c];
     NSString *at = stamp();
-    BOOL saved = logAppend(UPLogLine(at, c.amount, c.minutes, c.km, c.bonus, c.addon, c.flags, rulesNow(), j));
+    BOOL saved = logAppend(UPLogLine(at, c.amount, c.minutes, c.km, c.bonus, c.addon, c.flags, gSet, j));
     self.cardTime = at;
     [self paint:c manual:NO judge:j saved:saved];
     self.check.backgroundColor = [UIColor colorWithWhite:0.35 alpha:1];
-    self.check.hidden = self.took.hidden = self.passed.hidden = NO;
+    self.check.hidden = self.took.hidden = self.passed.hidden = self.quick.hidden = NO;
     if (j.verdict == UPTake) AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);
     [self tick];
+}
+- (BOOL)amountEdited { return self.edited.amount != self.card.amount || self.edited.bonus != self.card.bonus; }
+- (void)bump:(UIButton *)b { // 立刻重算並記住；原判單那行不改，收起時另記「手調」
+    double t[] = { -5, 5, 0, 0 }, g[] = { 0, 0, -1, 1 };
+    gSet = UPBump(gSet, t[b.tag], g[b.tag]);
+    [self save]; [self tick];
+    self.dirty = YES;
+    [self paint:self.edited manual:[self amountEdited] judge:[self judge:self.edited] saved:YES];
 }
 - (void)toggleAdjust {
     if (self.adjust) { [self closeAdjust]; [self commitAdjust]; return; }
     CGFloat w = self.box.frame.size.width;
-    self.adjust = [[UIView alloc] initWithFrame:CGRectMake(20, 506, w, 120)];
+    self.adjust = [[UIView alloc] initWithFrame:CGRectMake(20, 482, w, 120)];
     self.adjust.backgroundColor = [UIColor colorWithWhite:0 alpha:0.92];
     self.adjust.layer.cornerRadius = 14;
     NSArray *titles = @[@"−10", @"−1", @"+1", @"+10"];
@@ -368,14 +418,14 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     if (b.tag < 4) orig += d[b.tag % 4]; else bonus += d[b.tag % 4];
     self.edited = UPManual(self.edited, orig, bonus);
     self.dirty = YES;
-    [self paint:self.edited manual:YES judge:[self judge:self.edited] saved:YES];
+    [self paint:self.edited manual:[self amountEdited] judge:[self judge:self.edited] saved:YES];
     [self refreshAdjust];
 }
 - (void)commitAdjust { // 收起或換單時記一行，不是每按一下都記
     if (!self.dirty || !self.cardTime) return;
     UPCard c = self.edited;
     if (logAppend(UPAdjustLine(stamp(), self.cardTime, c.amount, c.minutes, c.km, c.bonus, c.addon, c.flags,
-                               rulesNow(), [self judge:c]))) self.dirty = NO;
+                               gSet, [self judge:c], self.card.amount, self.card.bonus))) self.dirty = NO;
 }
 - (void)closeAdjust {
     [self.adjust removeFromSuperview];
@@ -386,12 +436,13 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [self commitAdjust];
     self.dirty = NO;
     [self closeAdjust];
-    self.check.hidden = self.took.hidden = self.passed.hidden = YES;
+    self.check.hidden = self.took.hidden = self.passed.hidden = self.quick.hidden = YES;
 }
 - (void)dismiss { [self endCard]; self.box.hidden = YES; }
 - (void)say:(NSString *)t {
     [self endCard];
     self.box.backgroundColor = [UIColor colorWithWhite:0 alpha:0.9];
+    [self.box setAttributedTitle:nil forState:UIControlStateNormal];
     [self.box setTitle:t forState:UIControlStateNormal];
     self.box.hidden = NO;
 }
@@ -408,7 +459,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
         if (!shot.CGImage) { self.busy = NO; [self say:f ? @"抓圖失敗" : @"抓圖失敗\n系統沒有這個函式"]; return; }
         [self say:@"讀取中"];
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-            UPCard card = { NO, NO, -1, -1, -1, -1, 0 };
+            UPCard card = { NO, NO, -1, -1, -1, -1, 0, NO };
             BOOL ok;
             @autoreleasepool {
                 VNRecognizeTextRequest *req = [VNRecognizeTextRequest new];

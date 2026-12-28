@@ -1,47 +1,55 @@
 // 判單公式與紀錄格式（純計算，可在電腦上測）
 #import <Foundation/Foundation.h>
 typedef enum { UPTake, UPGrey, UPSkip, UPUnknown } UPVerdict;
-typedef struct { double start, floor, slope, shortMin, shortMinutes, shortKm; } UPRules;
-// 台灣時間 2027/1/1 00:00 前：350/260/4.5，直通 45元/8分/2.5公里
-// 之後：364/269/4.75，直通 48元/8分/2.6公里。都沒有寬限、20 分觸底
-UPRules UPRulesAt(NSTimeInterval epoch); // 起點／地板用下面的預設值
-#define UPDefaultStart 175.0
-#define UPDefaultFloor 160.0
+typedef enum { UPModePanda = 0, UPModeUber = 1 } UPMode; // 熊貓可跑／只跑 Uber
+// 單型：加單 = 送單中的增加量；雙單合計 = 一開始兩單一起派，算法同一般單
+typedef enum { UPTypeNormal = 0, UPTypeAddon = 1, UPTypeDouble = 2 } UPUnitType;
+int UPType(BOOL addon, BOOL dbl);      // 有加號一律算加單
+NSString *UPTypeName(int type);         // 紀錄用
+NSString *UPTypeLabel(int type);        // 浮框用
+
+#define UPDefaultPanda 260.0 // 固定，不隨等單下降
+#define UPDefaultUber 200.0  // 起點；每等 1 分降 1
+#define UPDefaultGap 8.0     // 空窗估分鐘（推測值，未實測）
+#define UPUberDrop 20        // 只跑 Uber：最多降 20（200→180）
+#define UPGreyRatio 0.8      // J ≥ 門檻×0.8 是灰區
 #define UPMinSetting 50.0
 #define UPMaxSetting 600.0
-// 套用自訂起點／地板；每分降幅 =（起點−地板）÷20，維持 20 分觸底
-UPRules UPRulesWith(UPRules base, double start, double floor);
-// 調整設定：限制在 50..600，且地板不高於起點（另一個跟著移）
-void UPAdjust(double *start, double *floor, double dStart, double dFloor);
+#define UPMaxGap 60.0
+
+typedef struct { int mode; double panda, uber, gap; } UPSettings;
+UPSettings UPDefaults(void);
+UPSettings UPClamp(UPSettings s);   // 超出範圍拉回來
+const char *UPModeName(int mode);
+UPSettings UPBump(UPSettings s, double dThreshold, double dGap); // 只改目前模式的門檻
+
 typedef struct {
-    UPVerdict verdict, old;   // old = 斜率6 的判定（只記錄）
-    BOOL shortPass;           // 短單直通：直接判接
-    double rate, threshold, gap, rawWait; // rawWait = 沒取整的等單分鐘 // rate<0 = 算不出；gap = 門檻-時薪（未達標才 >0）
-    int wait, more;           // more = 灰區還要等幾分
+    UPVerdict verdict;
+    BOOL shortPass;            // 短單直通條件成立，且 J 已達灰區以上
+    double rate, threshold;    // rate = J；<0 = 算不出
+    double rawWait;            // 沒取整的等單分鐘
+    double gap;                // 實際用的空窗分鐘（加單一律 0）
+    int wait, type;
 } UPJudge;
-double UPRate(double amount, double minutes);   // 金額*60/(分鐘*1.25)
-double UPThreshold(UPRules r, int waitMin);     // max(floor, start-slope*w)
-// 非加單、金額/分鐘/公里都在直通範圍、時薪不低於地板；任何一欄讀不到就不算
-BOOL UPShortPass(UPRules r, double amount, double minutes, double km, BOOL addon);
-UPJudge UPDecide(UPRules r, double amount, double minutes, double km, BOOL addon, double waitSeconds);
+double UPRate(double amount, double minutes, double gap); // 金額×60÷(分鐘×1.25＋空窗)
+double UPThreshold(UPSettings s, int waitMin);
+// 非加單、金額/分鐘/公里在直通範圍（台灣時間 2027 起 48元/8分/2.6公里）
+BOOL UPShortPass(NSTimeInterval epoch, double amount, double minutes, double km, BOOL addon);
+// 加單：空窗 0、門檻用起點（不因等單下降）、不直通
+UPJudge UPDecide(NSTimeInterval epoch, UPSettings s, double amount, double minutes, double km, int type, double waitSeconds);
+// 演算一行，例：加單 +45元÷(8分×1.25+空窗0)=270 門檻260 接
+NSString *UPFormula(double amount, double minutes, UPJudge j);
+BOOL UPSwitchHint(UPSettings s, UPJudge j); // 熊貓可跑模式等滿 10 分；加單不提示
 NSString *UPVerdictName(UPVerdict v);
+int UPHotZone(void);        // 拖餐熱區接口：尚未實作，一律 -1（不知道）
+
 extern NSString *const UPLogHeader;
 // 前置過濾影子：只能算加單的「接但每公里<8」。1=會翻成拒，0=不翻，-1=卡片資料不夠
 int UPShadowFlip(double amount, double km, BOOL addon, UPJudge j);
-// 以下只供顯示和紀錄，不影響判定。讀不到 = NAN
-typedef struct {
-    double orig;          // 總額 − 基本報酬加成
-    double k03, k08, k10; // 空車 = k×卡片分鐘：金額×60÷(分鐘×(1.25+k))
-    double breakeven;     // 打平分鐘：時薪剛好等於地板的總時間
-    double budget;        // 剩餘預算 = 打平分鐘 − 分鐘×1.25
-} UPExtra;
-UPExtra UPExtraOf(double amount, double minutes, double bonus, double floor);
-BOOL UPMoveHint(UPExtra e); // 剩餘預算不到 9 分
-int UPHotZone(void);        // 拖餐熱區接口：尚未實作，一律 -1（不知道）
 // 只放數字和固定字詞；-1 的欄位留空。flags：1 樓層、2 現金、4 備註
-NSString *UPLogLine(NSString *time, double amount, double minutes, double km, double bonus, BOOL addon, int flags, UPRules r, UPJudge j);
-// 手動調整後的結果另記一行「手調」，對應時間指向原判單
+NSString *UPLogLine(NSString *time, double amount, double minutes, double km, double bonus, BOOL addon, int flags, UPSettings s, UPJudge j);
+// 手調另記一行，原判單那行不改；origAmount/origBonus 是卡片讀到的原始值
 NSString *UPAdjustLine(NSString *time, NSString *cardTime, double amount, double minutes, double km, double bonus,
-                       BOOL addon, int flags, UPRules r, UPJudge j);
-NSString *UPResetLine(NSString *time, double waitSeconds);
-NSString *UPActualLine(NSString *time, NSString *cardTime, BOOL accepted); // 使用者自己按的接/拒
+                       BOOL addon, int flags, UPSettings s, UPJudge j, double origAmount, double origBonus);
+NSString *UPResetLine(NSString *time, int mode, double waitSeconds);
+NSString *UPActualLine(NSString *time, int mode, NSString *cardTime, BOOL accepted); // 使用者自己按的接/拒
