@@ -15,6 +15,41 @@ NSString *UPCleanAddress(NSString *s){
     if(i!=NSNotFound) s=[s substringFromIndex:i];
     return sub(s,@"^([臺台]中市)(\\s*[臺台]中市)+",@"$1");
 }
+// 同一種括號的前後計數（全形半形算同一種）
+static NSInteger opens(NSString *s, NSString *o, NSString *c){
+    NSInteger n=0;
+    for(NSUInteger i=0;i<[s length];i++){
+        NSString *ch=[s substringWithRange:NSMakeRange(i,1)];
+        if([o rangeOfString:ch].location!=NSNotFound) n++;
+        else if([c rangeOfString:ch].location!=NSNotFound) n--;
+    }
+    return n;
+}
+NSString *UPCleanShop(NSString *s){
+    NSArray *po=@[@"(（",@"[【"], *pc=@[@")）",@"]】"];
+    NSString *junk=@" •●■◾▪·|｜-_~=+*.,，。、:：;；<>‹›「」'\"^`#";
+    NSMutableString *m=[NSMutableString stringWithString:s ?: @""];
+    BOOL again=YES;
+    while(again && [m length]){
+        again=NO;
+        NSString *a=[m substringToIndex:1], *z=[m substringFromIndex:[m length]-1];
+        BOOL cutA=[junk rangeOfString:a].location!=NSNotFound, cutZ=[junk rangeOfString:z].location!=NSNotFound;
+        for(NSUInteger k=0;k<2;k++){
+            NSString *o=[po objectAtIndex:k], *c=[pc objectAtIndex:k];
+            NSInteger d=opens(m,o,c);
+            if([c rangeOfString:a].location!=NSNotFound || ([o rangeOfString:a].location!=NSNotFound && d>0)) cutA=YES;
+            if([o rangeOfString:z].location!=NSNotFound || ([c rangeOfString:z].location!=NSNotFound && d<0)) cutZ=YES;
+            if([m length]>=2 && [c rangeOfString:z].location!=NSNotFound &&
+               [o rangeOfString:[m substringWithRange:NSMakeRange([m length]-2,1)]].location!=NSNotFound){
+                [m deleteCharactersInRange:NSMakeRange([m length]-2,2)]; again=YES; cutA=cutZ=NO; break;
+            }
+        }
+        if(again) continue;
+        if(cutZ){ [m deleteCharactersInRange:NSMakeRange([m length]-1,1)]; again=YES; }
+        else if(cutA){ [m deleteCharactersInRange:NSMakeRange(0,1)]; again=YES; }
+    }
+    return m;
+}
 NSDictionary *UPRouteInfo(NSString *text){
     NSMutableArray *lines=[NSMutableArray array];
     for(NSString *l in [(text ?: @"") componentsSeparatedByString:@"\n"]){
@@ -42,7 +77,7 @@ NSDictionary *UPRouteInfo(NSString *text){
     NSString *addr=UPCleanAddress(to);
     NSRange no=[addr rangeOfString:@"號" options:NSBackwardsSearch];
     if(no.location==NSNotFound) return nil;   // 地址沒讀完整就不帶，免得查錯
-    return [NSDictionary dictionaryWithObjectsAndKeys:addr,@"to",shop,@"shop",nil];
+    return [NSDictionary dictionaryWithObjectsAndKeys:addr,@"to",UPCleanShop(shop),@"shop",nil];
 }
 static NSString *enc(NSString *s){
     static NSCharacterSet *ok;

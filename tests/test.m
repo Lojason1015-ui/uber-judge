@@ -198,6 +198,11 @@ int main(void){
     CHECK([UPSimpleText(47,8,1,280,UPFat,UPTypeNormal,1798732800,NO) rangeOfString:@"低於底線$48"].location!=NSNotFound);
     CHECK([UPSimpleText(46,8,1,280,UPFat,UPTypeNormal,1798732799,NO) rangeOfString:@"低於底線"].location==NSNotFound);
     CHECK([[UPCardLine(@"t",50,21,4.7,UPTypeNormal,280,UPGrind) componentsSeparatedByString:@","] count]==26);
+    CHECK([UPCleanShop(@"• 測試便當 範例店(") isEqualToString:@"測試便當 範例店"]);
+    CHECK([UPCleanShop(@">測試飯館 (範例店)") isEqualToString:@"測試飯館 (範例店)"]);
+    CHECK([UPCleanShop(@"測試飯館（範例店）)") isEqualToString:@"測試飯館（範例店）"]);
+    CHECK([UPCleanShop(@")·測試飯館（）") isEqualToString:@"測試飯館"]);
+    CHECK([UPCleanShop(@"【範例】測試麵店") isEqualToString:@"【範例】測試麵店"]);
     // 接單偵測（假店名）
     CHECK(UPPickupSeen(@"測試便當 範例店\n前往取餐",@"測試便當 範例店"));
     CHECK(!UPPickupSeen(@"測試便當 範例店\n接受",@"測試便當 範例店"));

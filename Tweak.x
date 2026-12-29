@@ -47,6 +47,7 @@ static NSString *readText(UIImage *shot){
     }
     return text;
 }
+static NSString *UPCardKey(UPCard c){ return [NSString stringWithFormat:@"%.0f/%.0f/%.1f", c.amount, c.minutes, c.km]; }
 static NSString *const kDir = @"/var/mobile/Documents/UberJudge";
 static double gFat = 280, gNormal = 250; // 跟熊貓同一套門檻，設定頁可調
 static NSTimeInterval nowEpoch(void){ return NSDate.date.timeIntervalSince1970; }
@@ -94,7 +95,9 @@ static NSString *uiPath(void){ return [kDir stringByAppendingPathComponent:@"ui.
 @property(nonatomic) double online, alerted;                // 連續上線起點（0＝沒在算）、上次提醒
 @property(nonatomic, strong) NSDictionary *pending;         // 等著看有沒有接單的那張
 @property(nonatomic) int hits, beats;
-@property(nonatomic) BOOL away, peeking;
+@property(nonatomic) BOOL away, peeking, manualOnly; // manualOnly＝關掉自動判單
+@property(nonatomic, strong) NSString *lastKey;      // 目前畫面上已判過的卡
+@property(nonatomic) int gone;                       // 連續幾次沒看到卡
 @property(nonatomic) NSUInteger shown;            // 第幾次顯示，逾時收框用
 @property(nonatomic, strong) UIButton *look, *nav; // 查門牌／導航
 @property(nonatomic, strong) NSDictionary *route;  // 店名、送餐地址；只在記憶體
@@ -163,6 +166,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile:uiPath()];
     self.mini = [saved[@"mini"] boolValue];
     self.closed = [saved[@"closed"] boolValue];
+    self.manualOnly = [saved[@"manual"] boolValue];
     if ([saved[@"fat"] doubleValue] >= 100) gFat = [saved[@"fat"] doubleValue];
     if ([saved[@"normal"] doubleValue] >= 100) gNormal = MIN([saved[@"normal"] doubleValue], gFat);
     self.names = [UILabel new]; // 計時中的店名
@@ -189,7 +193,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 }
 - (void)save {
     [NSFileManager.defaultManager createDirectoryAtPath:kDir withIntermediateDirectories:YES attributes:nil error:NULL];
-    [@{@"mini": @(self.mini), @"closed": @(self.closed), @"fat": @(gFat), @"normal": @(gNormal)}
+    [@{@"mini": @(self.mini), @"closed": @(self.closed), @"fat": @(gFat), @"normal": @(gNormal), @"manual": @(self.manualOnly)}
         writeToFile:uiPath() atomically:YES];
 }
 - (void)apply { // 依兩個開關更新外觀
@@ -240,6 +244,8 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     if (self.resting) { [titles addObject:@"上線"]; [acts addObject:^{ [self resume]; }]; }
     else { [titles addObject:@"暫停休息"]; [acts addObject:^{ [self pause]; }]; }
     if (self.trips.count) { NSDictionary *last = self.trips.lastObject; [titles addObject:@"取消最後一筆計時"]; [acts addObject:^{ [self endTrip:last done:NO]; }]; }
+    [titles addObject:self.manualOnly ? @"自動判單：關（點一下開）" : @"自動判單：開（點一下關）"];
+    [acts addObject:^{ self.manualOnly = !self.manualOnly; [self save]; [self say:self.manualOnly ? @"改成按浮標才判" : @"自動判單已開"]; }];
     [titles addObject:@"等單歸零"]; [acts addObject:^{ [self reset]; }];
     [titles addObject:@"設定"]; [acts addObject:^{ [self openSettings]; }];
     [titles addObject:@"關閉浮標"]; [acts addObject:^{ [self closeFloat]; }];
@@ -357,31 +363,53 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 // ---------- 前景與接單偵測 ----------
 - (void)beat {
     [self forceRest];
-    if (self.busy || self.peeking) return;
+    if (self.busy) return;
     BOOL away = !uberFront();
     if (away && !self.away) { [self closeMenu]; [self closeSettings]; [self dismiss]; }
     self.away = away;
     self.win.hidden = away && !self.trips.count; // 別的 App：沒在計時就整個收起
-    if (++self.beats % 4 == 0) { [self tick]; if (!away) [self peek]; }
+    if (++self.beats % 3 == 0) {
+        [self tick];
+        if (!away && !self.peeking && !self.manualOnly && !self.closed) [self scan];
+    }
 }
-- (void)peek { // 剛看過派單卡：畫面出現那家店名（沒有接受鈕）兩次＝接了
-    NSDictionary *p = self.pending;
-    if (!p || ![p[@"shop"] length] || nowEpoch() - [p[@"at"] doubleValue] > 180) return;
-    if (!self.box.hidden || self.menu || self.settings) return;
+- (void)scan { // 在 Uber 畫面定時讀一次：有新派單就跳判讀；沒卡片再看是不是接單了。文字只在記憶體
+    if (self.menu || self.settings || self.resting) return;
     UPShot f = (UPShot)dlsym(RTLD_DEFAULT, "_UICreateScreenUIImage");
     if (!f) return;
     self.peeking = YES;
     self.names.hidden = YES; // 不要讀到自己寫的店名
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 10), dispatch_get_main_queue(), ^{
         __attribute__((objc_precise_lifetime)) UIImage *shot = f();
-        self.names.hidden = !self.names.text.length;
+        self.names.hidden = !self.names.text.length || self.closed;
+        // 判讀框還在時只讀它下面，免得把自己寫的「現金、上樓」當成卡片內容
+        CGFloat top = self.box.hidden ? 0 : CGRectGetMaxY(self.box.frame) + 40;
+        CGFloat px = shot.CGImage ? CGImageGetHeight(shot.CGImage) / UIScreen.mainScreen.bounds.size.height : 1; // 每點幾像素
+        CGImageRef cut = shot.CGImage ? CGImageCreateWithImageInRect(shot.CGImage,
+            CGRectMake(0, top * px, CGImageGetWidth(shot.CGImage), CGImageGetHeight(shot.CGImage) - top * px)) : NULL;
+        UIImage *part = cut ? [UIImage imageWithCGImage:cut] : nil;
+        if (cut) CGImageRelease(cut);
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-            BOOL seen = NO;
-            @autoreleasepool { seen = UPPickupSeen(readText(shot), p[@"shop"]); }
+            UPCard card = { NO, NO, -1, -1, -1, -1, 0, NO };
+            NSDictionary *route = nil;
+            NSString *text = nil;
+            @autoreleasepool {
+                text = readText(part);
+                if (text) { card = UPParse(text); route = card.isCard ? UPRouteInfo(text) : nil; }
+            }
             dispatch_async(dispatch_get_main_queue(), ^{
                 self.peeking = NO;
-                if (self.pending != p) return;
-                self.hits = seen ? self.hits + 1 : 0;
+                if (self.busy || !text || !uberFront()) return; // 手動判讀中：以手動為準
+                if (card.isCard) {
+                    self.gone = 0;
+                    if (card.amount < 0 || card.km < 0 || card.minutes < 0) return; // 還在跳出來，下一輪再讀
+                    if (![UPCardKey(card) isEqualToString:self.lastKey]) [self show:card route:route];
+                    return;
+                }
+                if (++self.gone >= 2 && self.lastKey) { self.lastKey = nil; if (!self.look.hidden) [self dismiss]; }
+                NSDictionary *p = self.pending; // 剛看過的單：畫面出現店名兩次＝接了
+                if (![p[@"shop"] length] || nowEpoch() - [p[@"at"] doubleValue] > 180) return;
+                self.hits = UPPickupSeen(text, p[@"shop"]) ? self.hits + 1 : 0;
                 if (self.hits >= 2) [self startAt:[p[@"at"] doubleValue] shop:p[@"shop"] amt:[p[@"amt"] doubleValue] how:@"自動："];
             });
         });
@@ -569,6 +597,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     if (!c.isCard) { [self say:UPText(c)]; return; }
     [self endCard];
     self.card = c;
+    self.lastKey = UPCardKey(c); self.gone = 0;
     if (self.resting) [self resume]; // 看到派單就是在線上
     [self goOnline];
     double idle = self.trips.count ? 0 : -self.since.timeIntervalSinceNow;
@@ -606,7 +635,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [self closeMenu];
     [self closeSettings];
     if (!uberFront()) { [self showMenu]; return; } // 別的 App 不判讀
-    if (self.busy || self.peeking) return;
+    if (self.busy) return; // 背景讀取中也照樣判，按鈕不能被吃掉
     self.busy = YES;
     [self dismiss]; // 按下就清掉上一張的結果
     self.win.hidden = YES; // 先藏自己，免得讀到自己的字
