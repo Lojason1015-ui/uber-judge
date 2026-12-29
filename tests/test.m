@@ -178,6 +178,15 @@ int main(void){
         CHECK(UPFloorWarning(1798732800,85,23,14,0)==nil); CHECK(UPFloorWarning(1798732800,85,23,17,0)!=nil); // 基本 62 < 17 分鐘底線 72.6 CHECK(UPFloorWarning(1798732800,61,0,18,0)!=nil);
         CHECK(UPFloorWarning(1798732800,10,0,5,1)==nil);
     }
+    // 跟熊貓同一套
+    CHECK(UPTier(107,4.7,280,250,0)==UPFat);
+    CHECK(UPTier(50,4.7,280,250,0)==UPGrind);
+    CHECK(UPTier(70,4.7,280,250,0)==UPNormalTier && UPTier(70,4.7,280,250,301)==UPFat);
+    CHECK(UPTier(-1,4.7,280,250,0)==-1);
+    CHECK([UPSimpleText(50,21,4.7,280,UPGrind,UPTypeNormal,1798732800) rangeOfString:@"$50　21分　4.7公里\n離肥單差$27\n每分鐘賺$3.1"].location==0);
+    CHECK([UPSimpleText(47,8,1,280,UPFat,UPTypeNormal,1798732800) rangeOfString:@"低於底線$48"].location!=NSNotFound);
+    CHECK([UPSimpleText(46,8,1,280,UPFat,UPTypeNormal,1798732799) rangeOfString:@"低於底線"].location==NSNotFound);
+    CHECK([[UPCardLine(@"t",50,21,4.7,UPTypeNormal,280,UPGrind) componentsSeparatedByString:@","] count]==26);
     // 接單偵測（假店名）
     CHECK(UPPickupSeen(@"測試便當 範例店\n前往取餐",@"測試便當 範例店"));
     CHECK(!UPPickupSeen(@"測試便當 範例店\n接受",@"測試便當 範例店"));

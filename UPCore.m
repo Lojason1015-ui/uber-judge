@@ -152,3 +152,33 @@ NSString *UPTripLine(NSString *time, NSString *event, int mode, double minutes){
     put(a, 23, [NSString stringWithFormat:@"%.2f", MAX(minutes, 0)]);
     return join(a);
 }
+int UPTier(double amount, double km, double fat, double normal, double idleSec){
+    if(amount<0 || km<0) return -1;
+    double rate=amount*60.0/(6.0+2.2*km);
+    int t=rate>=fat-1e-9 ? UPFat : (rate>=normal-1e-9 ? UPNormalTier : UPGrind);
+    return (t==UPNormalTier && idleSec>300) ? UPFat : t; // 跟熊貓一樣：空等超過 5 分
+}
+NSString *UPTierName(int tier){ return tier==UPFat ? @"肥單" : tier==UPNormalTier ? @"普通" : tier==UPGrind ? @"功德單" : @"讀不全"; }
+NSString *UPSimpleText(double amount, double minutes, double km, double fat, int tier, int type, double now){
+    NSMutableString *s=[NSMutableString stringWithFormat:@"$%@　%@分　%@公里%@",
+        amount<0 ? @"?" : [NSString stringWithFormat:@"%.0f",amount], minutes<0 ? @"?" : [NSString stringWithFormat:@"%.0f",minutes],
+        km<0 ? @"?" : [NSString stringWithFormat:@"%.1f",km], type==UPTypeNormal ? @"" : [@"　" stringByAppendingString:UPTypeName(type)]];
+    if(tier<0) return s;
+    double est=6.0+2.2*km, need=fat*est/60.0-amount;
+    if(tier!=UPFat) [s appendFormat:@"\n離肥單差$%.0f",ceil(need-1e-9)];
+    else if(need>1e-9) [s appendString:@"\n空等超過5分，算肥單"];
+    else [s appendFormat:@"\n超過肥單$%.0f",floor(-need+1e-9)];
+    NSDateFormatter *f=[[NSDateFormatter alloc] init];
+    [f setLocale:[[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"]];
+    [f setDateFormat:@"HH:mm"];
+    [s appendFormat:@"\n每分鐘賺$%.1f　預估%@送完",amount/est,[f stringFromDate:[NSDate dateWithTimeIntervalSince1970:now+est*60]]];
+    double trip, hour; UPFloor(now,&trip,&hour);
+    if(type==UPTypeNormal && amount<trip-.05) [s appendFormat:@"\n⚠低於底線$%.0f",trip];
+    return s;
+}
+NSString *UPCardLine(NSString *time, double amount, double minutes, double km, int type, double fat, int tier){
+    NSMutableArray *a=blank(time, @"判單", UPModeUber);
+    put(a,3,cell(amount,@"%.0f")); put(a,4,cell(minutes,@"%.0f")); put(a,5,cell(km,@"%.1f"));
+    put(a,11,[NSString stringWithFormat:@"%.0f",fat]); put(a,13,UPTierName(tier)); put(a,25,UPTypeName(type));
+    return join(a);
+}

@@ -59,3 +59,10 @@ NSString *UPResetLine(NSString *time, int mode, double waitSeconds);
 NSString *UPActualLine(NSString *time, int mode, NSString *cardTime, BOOL accepted); // 使用者自己按的接/拒
 // 計時紀錄（開始／送達／取消）：只寫時間和分鐘，不寫店名
 NSString *UPTripLine(NSString *time, NSString *event, int mode, double minutes);
+// 0.3.0 起判單跟熊貓同一套：自估分鐘 6+2.2×公里，只分 肥單／普通／功德單
+enum { UPGrind = 0, UPNormalTier = 1, UPFat = 2 };
+int UPTier(double amount, double km, double fat, double normal, double idleSec); // 讀不到回 -1
+NSString *UPTierName(int tier);
+// 判單框第二行起：金額公里分鐘、離肥單差、每分鐘賺、幾點送完、底線提醒。時薪不顯示
+NSString *UPSimpleText(double amount, double minutes, double km, double fat, int tier, int type, double now);
+NSString *UPCardLine(NSString *time, double amount, double minutes, double km, int type, double fat, int tier);
