@@ -32,7 +32,10 @@ NSDictionary *UPRouteInfo(NSString *text){
         NSString *l=[lines objectAtIndex:i];
         if([l isEqualToString:@"總計"]) continue;
         if(!to && has(l,@"[臺台]中市")) to=[NSMutableString stringWithString:l];
-        else if(to) [to appendString:l];
+        else if(to){
+            if([to rangeOfString:@"號"].location!=NSNotFound && has(l,@"[臺台]中市")) return nil; // 兩個送餐地址，不亂接
+            [to appendString:l];
+        }
         else [shop appendString:sub(l,@"^[•●■◾▪·|｜\\-\\s]+",@"")];
     }
     if(!to) return nil;

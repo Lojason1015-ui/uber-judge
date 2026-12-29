@@ -165,6 +165,7 @@ int main(void){
         CHECK([[r objectForKey:@"to"] isEqualToString:@"台中市烏日區測試路二段150號"]);
         CHECK(UPRouteInfo(@"總計 17 分鐘 (4.0 公里)\n測試店\n臺中市北區測試路\n接受")==nil);  // 沒讀到「號」
         CHECK(UPRouteInfo(@"臺中市北區測試路1號\n接受")==nil);
+        CHECK(UPRouteInfo(@"總計 17 分鐘 (4.0 公里)\n測試店\n臺中市北區測試路1號\n另一店\n臺中市西區範例街5號\n接受")==nil);
         NSString *app=UPAppURL(UPParse(@"$85\n包含基本報酬加成 $23.00\n總計 17 分鐘 (4.0 公里)\n接受"),r);
         CHECK([app hasPrefix:@"rider://q?src=uber&amt=85&bonus=23&km=4&min=17&shop=%E6%B8%AC"]);
         CHECK([app rangeOfString:@" "].location==NSNotFound && [app rangeOfString:@"&to=%E5%8F%B0"].location!=NSNotFound);
