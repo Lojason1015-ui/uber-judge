@@ -8,6 +8,6 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = UberJudgeTest
 UberJudgeTest_FILES = Tweak.x UPParse.m UPCore.m UPRoute.m
 UberJudgeTest_CFLAGS = -fobjc-arc
-UberJudgeTest_FRAMEWORKS = UIKit Vision CoreGraphics AudioToolbox
+UberJudgeTest_FRAMEWORKS = UIKit Vision CoreGraphics AudioToolbox Photos
 
 include $(THEOS_MAKE_PATH)/tweak.mk

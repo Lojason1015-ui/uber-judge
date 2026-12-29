@@ -57,3 +57,5 @@ NSString *UPAdjustLine(NSString *time, NSString *cardTime, double amount, double
                        BOOL addon, int flags, UPSettings s, UPJudge j, double origAmount, double origBonus);
 NSString *UPResetLine(NSString *time, int mode, double waitSeconds);
 NSString *UPActualLine(NSString *time, int mode, NSString *cardTime, BOOL accepted); // 使用者自己按的接/拒
+// 計時紀錄（開始／送達／取消）：只寫時間和分鐘，不寫店名
+NSString *UPTripLine(NSString *time, NSString *event, int mode, double minutes);

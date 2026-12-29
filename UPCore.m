@@ -147,3 +147,8 @@ NSString *UPActualLine(NSString *time, int mode, NSString *cardTime, BOOL accept
     put(a, 20, accepted ? @"接" : @"拒");
     return join(a);
 }
+NSString *UPTripLine(NSString *time, NSString *event, int mode, double minutes){
+    NSMutableArray *a = blank(time, event, mode);
+    put(a, 23, [NSString stringWithFormat:@"%.2f", MAX(minutes, 0)]);
+    return join(a);
+}

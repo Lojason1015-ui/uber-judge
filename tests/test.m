@@ -178,6 +178,14 @@ int main(void){
         CHECK(UPFloorWarning(1798732800,85,23,14,0)==nil); CHECK(UPFloorWarning(1798732800,85,23,17,0)!=nil); // 基本 62 < 17 分鐘底線 72.6 CHECK(UPFloorWarning(1798732800,61,0,18,0)!=nil);
         CHECK(UPFloorWarning(1798732800,10,0,5,1)==nil);
     }
+    // 接單偵測（假店名）
+    CHECK(UPPickupSeen(@"測試便當 範例店\n前往取餐",@"測試便當 範例店"));
+    CHECK(!UPPickupSeen(@"測試便當 範例店\n接受",@"測試便當 範例店"));
+    CHECK(!UPPickupSeen(@"地圖 上線中",@"測試便當 範例店"));
+    CHECK(!UPPickupSeen(@"AB",@"AB"));
+    CHECK([UPTripLine(@"t",@"送達",UPModeUber,12.5) hasPrefix:@"t,送達,只跑Uber,"]);
+    CHECK([[UPTripLine(@"t",@"送達",UPModeUber,12.5) componentsSeparatedByString:@","] count]==26);
+    CHECK([UPAppleURL([NSDictionary dictionaryWithObject:@"測試路1號" forKey:@"to"]) hasPrefix:@"maps://?daddr="]);
     printf("%d checks, %d failed\n", total, fails);
     [pool drain];
     return fails!=0;

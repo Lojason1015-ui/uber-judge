@@ -71,3 +71,14 @@ NSString *UPNavURL(NSDictionary *r){
     NSString *to=[r objectForKey:@"to"];
     return [to length] ? [NSString stringWithFormat:@"https://www.google.com/maps/dir/?api=1&destination=%@&travelmode=two-wheeler&dir_action=navigate",enc(to)] : nil;
 }
+NSString *UPAppleURL(NSDictionary *r){
+    NSString *to=[r objectForKey:@"to"];
+    return [to length] ? [NSString stringWithFormat:@"maps://?daddr=%@&dirflg=d",enc(to)] : nil;
+}
+static NSString *squash(NSString *s){ return sub(s ?: @"",@"[\\s\\-()（）\\[\\]・·.,，。|｜]+",@""); }
+BOOL UPPickupSeen(NSString *screen, NSString *shop){
+    NSString *n=squash(shop);
+    if([n length]<3 || has(screen ?: @"",@"接\\s*受")) return NO;
+    if([n length]>6) n=[n substringToIndex:6];
+    return [squash(screen) rangeOfString:n].location!=NSNotFound;
+}
