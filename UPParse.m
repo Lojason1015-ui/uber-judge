@@ -33,7 +33,8 @@ UPCard UPParse(NSString *text){
     NSTextCheckingResult *a = find(@"(?m)^[ \\t]*([+＋][ \\t]*)?[$＄][ \\t]*([0-9][0-9,]*(\\.[0-9]+)?)[ \\t]*$", t);
     if (a) { c.amount = num(group(a, 2, t)); if (group(a, 1, t)) c.addon = YES; }
 
-    NSTextCheckingResult *d = find(@"總計[ \\t]*([+＋][ \\t]*)?(([0-9])[ \\t]*小時[ \\t]*)?([0-9]{1,3})[ \\t]*分鐘[ \\t]*[(（][ \\t]*([+＋][ \\t]*)?([0-9]{1,3}(\\.[0-9]+)?)[ \\t]*公里", t);
+    // 「總計 N 分鐘 (M 公里)」；加單卡也有寫成「+ N 分鐘 (+ M 公里) 總計」
+    NSTextCheckingResult *d = find(@"(?m)(?:總計[ \\t]*|^[^\\n0-9+＋]{0,4})([+＋][ \\t]*)?(([0-9])[ \\t]*小時[ \\t]*)?([0-9]{1,3})[ \\t]*分鐘[ \\t]*[(（][ \\t]*([+＋][ \\t]*)?([0-9]{1,3}(\\.[0-9]+)?)[ \\t]*公里", t);
     if (d) {
         NSString *h = group(d, 3, t);
         c.minutes = num(group(d, 4, t)) + (h ? [h doubleValue] * 60 : 0);

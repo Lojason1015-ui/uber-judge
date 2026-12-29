@@ -41,6 +41,10 @@ UPJudge UPDecide(NSTimeInterval epoch, UPSettings s, double amount, double minut
 NSString *UPFormula(double amount, double minutes, UPJudge j);
 BOOL UPSwitchHint(UPSettings s, UPJudge j); // 熊貓可跑模式等滿 10 分；加單不提示
 NSString *UPVerdictName(UPVerdict v);
+// Uber 底線：2027 起每趟 48、每小時 256.25；之前 45／245（台灣時間）。法定每趟 2027 起是 47.1，48 是 Uber 公告值
+void UPFloor(NSTimeInterval epoch, double *perTrip, double *perHour);
+// 基本報酬＝金額−加成。加單、雙單合計分不出各單，不判。沒問題回 nil
+NSString *UPFloorWarning(NSTimeInterval epoch, double amount, double bonus, double minutes, int type);
 int UPHotZone(void);        // 拖餐熱區接口：尚未實作，一律 -1（不知道）
 
 extern NSString *const UPLogHeader;

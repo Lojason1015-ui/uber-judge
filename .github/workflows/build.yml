@@ -1,7 +1,10 @@
 name: build
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   deb:
     strategy:
@@ -35,3 +38,13 @@ jobs:
         with:
           name: deb-${{ matrix.os }}
           path: packages/*.deb
+      - name: publish to deb-build branch
+        if: github.ref == 'refs/heads/main'
+        run: |
+          mkdir pub && cp packages/*.deb pub/ && cd pub
+          (shasum -a 256 *.deb; echo "commit $GITHUB_SHA") > BUILD.txt
+          git init -q -b deb-build
+          git config user.name github-actions
+          git config user.email actions@users.noreply.github.com
+          git add -A && git commit -qm "build $GITHUB_SHA"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" deb-build

@@ -1,5 +1,6 @@
 #import "../UPParse.h"
 #import "../UPCore.h"
+#import "../UPRoute.h"
 #include <math.h>
 static int total, fails;
 #define CHECK(...) do{ total++; if(!(__VA_ARGS__)){ fails++; printf("FAIL line %d\n", __LINE__); } }while(0)
@@ -23,66 +24,159 @@ int main(void){
     // 只有加成、沒有總金額：不可拿加成頂替
     UPCard c = UPParse(card("外送","","包含基本報酬加成 $41.00","總計 31 分鐘 (10.5 公里)"));
     CHECK(c.amount<0 && c.bonus==41);
-    CHECK([UPText(c) hasPrefix:@"$?"]);
+    CHECK([UPFormula(c.amount,c.minutes,UPDecide(1798732799,UPDefaults(),c.amount,c.minutes,c.km,NO,0)) hasPrefix:@"一般 $?÷(31分×1.25+空窗8)=? "]);
     // 沒有接受鈕（取餐畫面）不判
     CHECK(!UPParse(@"5分鐘\n1.6公里\n領取 1 份訂單\n完成取單\n").isCard);
     CHECK(!UPParse(@"請接受服務條款 $50\n").isCard);
     CHECK(!UPParse(nil).isCard);
     c = UPParse(@"$90\n接受\n"); CHECK(c.isCard && c.amount==90 && c.minutes<0 && c.km<0 && c.bonus<0 && !c.addon);
-    CHECK([UPText(c) rangeOfString:@"?分"].location!=NSNotFound);
-    // 公式（2026）
-    UPRules R = UPRulesAt(1798732799), N = UPRulesAt(1798732800); // 台灣時間跨年那一秒
-    CHECK(R.start==350 && R.floor==260 && R.slope==4.5 && R.shortMin==45);
-    CHECK(N.start==364 && N.floor==269 && N.slope==4.75 && N.shortMin==48);
-    CHECK(UPThreshold(R,0)==350); CHECK(UPThreshold(R,5)==327.5); CHECK(UPThreshold(R,19)==264.5); CHECK(UPThreshold(R,20)==260); CHECK(UPThreshold(R,40)==260); CHECK(UPThreshold(R,-3)==350);
-    CHECK(UPThreshold(N,0)==364); CHECK(UPThreshold(N,4)==345); CHECK(fabs(UPThreshold(N,19)-273.75)<1e-9); CHECK(UPThreshold(N,20)==269); CHECK(UPThreshold(N,40)==269);
-    CHECK(fabs(UPRate(85,17)-240)<1e-9); CHECK(UPRate(-1,17)<0); CHECK(UPRate(85,-1)<0); CHECK(UPRate(85,0)<0);
-    UPJudge j = UPDecide(R,143,17,5,YES,0); CHECK(j.verdict==UPTake && !j.shortPass && j.gap==0);
-    j = UPDecide(R,85,17,4,NO,3600); CHECK(j.verdict==UPSkip && fabs(j.gap-20)<1e-9);
-    j = UPDecide(R,130,20,5,NO,0); CHECK(j.verdict==UPGrey && j.more==9 && fabs(j.gap-38)<1e-9);
-    j = UPDecide(R,130,20,5,NO,7*60); CHECK(j.verdict==UPGrey && j.old==UPTake);
-    j = UPDecide(R,130,20,5,NO,9*60); CHECK(j.verdict==UPTake && j.more==0);
-    j = UPDecide(R,325,60,9,NO,20*60); CHECK(j.verdict==UPTake);
-    j = UPDecide(N,325,60,9,NO,20*60); CHECK(j.verdict==UPSkip);                 // 260 < 269
-    j = UPDecide(N,130,20,5,NO,0); CHECK(j.verdict==UPGrey && j.more==11);        // ceil(52/4.75)
-    j = UPDecide(R,-1,17,4,NO,0); CHECK(j.verdict==UPUnknown && j.old==UPUnknown);
-    // 15 分的對照值（無寬限）
-    CHECK(UPThreshold(R,15)==282.5); CHECK(UPThreshold(N,15)==292.75); CHECK(UPThreshold(R,1)==345.5);
-    // 短單直通 45/8/2.5；1/1 起 48/8/2.6
-    CHECK(R.shortMinutes==8 && R.shortKm==2.5 && N.shortMinutes==8 && N.shortKm==2.6);
-    j = UPDecide(R,45,8,2.5,NO,0); CHECK(j.shortPass && j.verdict==UPTake && fabs(j.rate-270)<1e-9);
-    CHECK(!UPShortPass(R,44,8,2,NO)); CHECK(!UPShortPass(R,45,9,2,NO)); CHECK(!UPShortPass(R,45,8,2.6,NO));
-    CHECK(UPShortPass(N,48,8,2.6,NO)); CHECK(!UPShortPass(N,47,8,2,NO)); CHECK(!UPShortPass(N,48,8,2.7,NO));
-    CHECK(!UPShortPass(R,45,8,-1,NO)); CHECK(!UPShortPass(R,45,-1,2,NO)); CHECK(!UPShortPass(R,45,8,2,YES));
-    UPRules high = R; high.floor = 280; CHECK(!UPShortPass(high,45,8,2,NO));      // 不破地板
+    CHECK([UPFormula(c.amount,c.minutes,UPDecide(1798732799,UPDefaults(),c.amount,c.minutes,c.km,NO,0)) rangeOfString:@"?分"].location!=NSNotFound);
+    // 預設
+    UPSettings P = UPDefaults(), U = P; U.mode = UPModeUber;
+    CHECK(P.mode==UPModePanda && P.panda==260 && P.uber==200 && P.gap==8);
+    NSTimeInterval y26 = 1798732799, y27 = 1798732800;
+    // J = 金額×60÷(分鐘×1.25＋空窗)
+    CHECK(fabs(UPRate(85,17,8)-85*60/29.25)<1e-9); CHECK(fabs(UPRate(85,17,0)-240)<1e-9);
+    CHECK(UPRate(-1,17,8)<0); CHECK(UPRate(85,-1,8)<0); CHECK(UPRate(85,0,8)<0);
+    // 熊貓可跑：固定 260
+    CHECK(UPThreshold(P,0)==260 && UPThreshold(P,10)==260 && UPThreshold(P,60)==260);
+    // 只跑 Uber：200，每分降 1，20 分觸底 180
+    CHECK(UPThreshold(U,0)==200 && UPThreshold(U,1)==199 && UPThreshold(U,19)==181 && UPThreshold(U,20)==180 && UPThreshold(U,60)==180 && UPThreshold(U,-3)==200);
+    // 判定邊界：20 分 → 分母 33；J=260 接，208 灰，低於 208 不接
+    CHECK(UPDecide(y26,P,143,20,5,NO,0).verdict==UPTake);                 // 260
+    CHECK(UPDecide(y26,P,142,20,5,NO,0).verdict==UPGrey);
+    CHECK(UPDecide(y26,P,208*33/60.0,20,5,NO,0).verdict==UPGrey);
+    CHECK(UPDecide(y26,P,114,20,5,NO,0).verdict==UPSkip);                 // 207.3
+    CHECK(UPDecide(y26,U,110,20,5,NO,0).verdict==UPTake);                 // 200
+    CHECK(UPDecide(y26,U,88,20,5,NO,0).verdict==UPGrey);                  // 160
+    CHECK(UPDecide(y26,U,87,20,5,NO,0).verdict==UPSkip);
+    CHECK(UPDecide(y26,U,99,20,5,NO,0).verdict==UPGrey && UPDecide(y26,U,99,20,5,NO,20*60).verdict==UPTake); // 180
+    // 短單直通：8 分 → 分母 18
+    UPJudge j = UPDecide(y26,P,63,8,2.5,NO,0); CHECK(j.shortPass && j.verdict==UPTake && fabs(j.rate-210)<1e-9);
+    j = UPDecide(y26,P,62,8,2.5,NO,0); CHECK(!j.shortPass && j.verdict==UPSkip);   // 206.7：紅區不救
+    j = UPDecide(y26,P,63,8,2.6,NO,0); CHECK(!j.shortPass && j.verdict==UPGrey);
+    j = UPDecide(y26,P,63,8,2.5,YES,0); CHECK(!j.shortPass && j.verdict==UPTake && fabs(j.rate-378)<1e-9); // 加單空窗0
+    j = UPDecide(y26,P,40,8,2.5,YES,0); CHECK(!j.shortPass && j.verdict==UPGrey);                          // 240，直通不適用加單
+    CHECK(UPShortPass(y26,45,8,2.5,NO) && !UPShortPass(y26,44,8,2,NO) && !UPShortPass(y26,45,9,2,NO) && !UPShortPass(y26,45,8,-1,NO));
+    CHECK(UPShortPass(y27,48,8,2.6,NO) && !UPShortPass(y27,47,8,2,NO) && !UPShortPass(y27,48,8,2.7,NO));
+    // 切熊貓提示
+    CHECK(!UPSwitchHint(P,UPDecide(y26,P,85,17,4,NO,599)));
+    CHECK(UPSwitchHint(P,UPDecide(y26,P,85,17,4,NO,600)));
+    CHECK(!UPSwitchHint(U,UPDecide(y26,U,85,17,4,NO,3600)));
+    // 設定超出範圍拉回
+    UPSettings bad = { 7, 10, 9999, -3 }; bad = UPClamp(bad);
+    CHECK(bad.mode==UPModePanda && bad.panda==50 && bad.uber==600 && bad.gap==0);
+    // 兩檔各記各的；浮框 −5／+5 只動目前模式
+    UPSettings q = UPBump(P,-5,0); CHECK(q.panda==255 && q.uber==200);
+    q.mode = UPModeUber; q = UPBump(q,10,0); CHECK(q.panda==255 && q.uber==210);
+    CHECK(UPThreshold(q,0)==210 && UPThreshold(q,20)==190 && UPThreshold(q,60)==190);
+    q.mode = UPModePanda; CHECK(UPThreshold(q,60)==255);
+    q = UPBump(q,0,-1); CHECK(q.gap==7 && q.panda==255);
+    CHECK(UPBump(q,9999,-99).panda==600 && UPBump(q,9999,-99).gap==0);
+    // 加單：空窗一律 0，不受設定影響；一般單才加
+    UPJudge a = UPDecide(y26,P,40,5,2,YES,0); CHECK(a.gap==0 && fabs(a.rate-384)<1e-9 && a.verdict==UPTake);
+    UPJudge n = UPDecide(y26,P,40,5,2,NO,0); CHECK(n.gap==8 && fabs(n.rate-2400/14.25)<1e-9);
+    UPSettings big = P; big.gap = 30; CHECK(UPDecide(y26,big,40,5,2,YES,0).rate==a.rate);
+    CHECK([[[UPLogLine(@"T",40,5,2,-1,YES,0,P,a) componentsSeparatedByString:@","] objectAtIndex:9] isEqualToString:@"0"]);
+    CHECK([[[UPLogLine(@"T",40,5,2,-1,NO,0,P,n) componentsSeparatedByString:@","] objectAtIndex:9] isEqualToString:@"8"]);
     // shadow_flip
-    j = UPDecide(R,143,17,5,YES,0); CHECK(UPShadowFlip(143,5,YES,j)==0);
-    j = UPDecide(R,60,8,10,YES,0); CHECK(j.verdict==UPTake && UPShadowFlip(60,10,YES,j)==1);
+    j = UPDecide(y26,U,143,17,5,YES,0); CHECK(UPShadowFlip(143,5,YES,j)==0);
+    j = UPDecide(y26,U,60,8,10,YES,0); CHECK(j.verdict==UPTake && UPShadowFlip(60,10,YES,j)==1);
     CHECK(UPShadowFlip(60,-1,YES,j)==-1 && UPShadowFlip(60,10,NO,j)==-1);
     // 紀錄
     NSUInteger cols = [[UPLogHeader componentsSeparatedByString:@","] count];
-    CHECK(cols==29);
-    CHECK([UPLogLine(@"T",85,17,4.0,23,NO,UPFlagCash,R,UPDecide(R,85,17,4.0,NO,90)) isEqualToString:@"T,判單,85,17,4.0,23,1,0,240.0,345.50,105.5,,1,1.50,不接,0,不接,,,,62.0,193.5,146.3,133.3,19.6,-1.6,0,1,0\n"]);
-    CHECK([UPLogLine(@"T",60,8,10,-1,YES,5,R,UPDecide(R,60,8,10,YES,0)) isEqualToString:@"T,判單,60,8,10.0,,0,1,360.0,350.00,,,0,0.00,接,0,接,1,,,,290.3,219.5,200.0,13.8,3.8,1,0,1\n"]);
-    CHECK([[UPLogLine(@"T",-1,-1,-1,-1,YES,0,R,UPDecide(R,-1,-1,-1,YES,0)) componentsSeparatedByString:@","] count]==cols);
-    NSArray *line = [UPResetLine(@"T",570) componentsSeparatedByString:@","];
-    CHECK([line count]==cols && [[line objectAtIndex:12] isEqualToString:@"9"] && [[line objectAtIndex:13] isEqualToString:@"9.50"]);
-    line = [UPActualLine(@"T",@"S",YES) componentsSeparatedByString:@","];
-    CHECK([line count]==cols && [[line objectAtIndex:18] isEqualToString:@"S"] && [[line objectAtIndex:19] isEqualToString:@"接"]);
-    CHECK([UPActualLine(@"T",@"S",NO) rangeOfString:@",S,拒,"].location!=NSNotFound);
-    // 原價、空車三情境、打平、旗標、熱區接口
-    UPExtra e = UPExtraOf(143,17,23,260);
-    CHECK(e.orig==120); CHECK(fabs(e.k03-8580/26.35)<1e-9); CHECK(fabs(e.k08-8580/34.85)<1e-9); CHECK(fabs(e.k10-8580/38.25)<1e-9);
-    CHECK(fabs(e.breakeven-33)<1e-9); CHECK(fabs(e.budget-11.75)<1e-9); CHECK(!UPMoveHint(e));
-    CHECK(UPMoveHint(UPExtraOf(85,17,23,260))); CHECK(isnan(UPExtraOf(85,-1,23,260).budget) && !UPMoveHint(UPExtraOf(-1,17,-1,260)));
-    CHECK(isnan(UPExtraOf(85,17,-1,260).orig) && isnan(UPExtraOf(20,17,23,260).orig));
+    CHECK(cols==26);
+    CHECK([UPLogLine(@"T",85,17,4.0,23,NO,UPFlagCash,P,UPDecide(y26,P,85,17,4.0,NO,90))
+        isEqualToString:@"T,判單,熊貓可跑,85,17,4.0,23,1,0,8,174.4,260,1,不接,0,62,0,1,0,,,,,1.50,,一般\n"]);
+    CHECK([[UPLogLine(@"T",-1,-1,-1,-1,YES,0,U,UPDecide(y26,U,-1,-1,-1,YES,0)) componentsSeparatedByString:@","] count]==cols);
+    NSArray *line = [UPResetLine(@"T",UPModeUber,570) componentsSeparatedByString:@","];
+    CHECK([line count]==cols && [[line objectAtIndex:1] isEqualToString:@"歸零"] && [[line objectAtIndex:2] isEqualToString:@"只跑Uber"]
+          && [[line objectAtIndex:12] isEqualToString:@"9"] && [[line objectAtIndex:23] isEqualToString:@"9.50"]);
+    line = [UPActualLine(@"T",UPModePanda,@"S",YES) componentsSeparatedByString:@","];
+    CHECK([line count]==cols && [[line objectAtIndex:19] isEqualToString:@"S"] && [[line objectAtIndex:20] isEqualToString:@"接"]);
+    CHECK([[[UPActualLine(@"T",UPModePanda,@"S",NO) componentsSeparatedByString:@","] objectAtIndex:20] isEqualToString:@"拒"]);
+    // 旗標、顯示、熱區接口
     CHECK(UPParse(card("外送","$153","包含基本報酬加成 $41.00 現金付款","總計 31 分鐘 (10.5 公里)")).flags==UPFlagCash);
     CHECK(UPParse(card("外送","$85","需上樓\n備註","總計 17 分鐘 (4.0 公里)")).flags==(UPFlagStairs|UPFlagNote));
     CHECK(UPParse(card("外送","$85","5樓之1","總計 17 分鐘 (4.0 公里)")).flags==UPFlagStairs);
     CHECK(UPParse(card("外送","$85","文心路","總計 17 分鐘 (4.0 公里)")).flags==0);
     c = UPParse(card("新增外送訂單","+ $127","包含基本報酬加成 $20.00","總計 + 15 分鐘 (+ 2.0 公里)"));
-    CHECK([UPText(c) isEqualToString:@"【疊單】+$127｜+15分｜+2.0公里\n原價 $107（加成 $20）"]);
+    CHECK(UPType(c.addon,c.dbl)==UPTypeAddon && [UPTypeLabel(UPTypeAddon) isEqualToString:@"加單・空窗0"]);
     CHECK(UPHotZone()==-1);
+    // 手動調整：總額 = 原價 + 加成
+    double o, b;
+    c = UPParse(card("外送","$85","包含基本報酬加成 $23.00","總計 17 分鐘 (4.0 公里)"));
+    UPSplit(c,&o,&b); CHECK(o==62 && b==23);
+    UPCard m = UPManual(c,o,b+10); CHECK(m.amount==95 && m.bonus==33 && m.minutes==17 && c.amount==85);
+    m = UPManual(c,-5,-1); CHECK(m.amount==0 && m.bonus==0);
+    UPCard u = { YES, NO, -1, 17, 4, -1, 0, NO }; UPSplit(u,&o,&b); CHECK(o==0 && b==0);
+    u.amount=85; UPSplit(u,&o,&b); CHECK(o==85 && b==0);
+    u.bonus=99; UPSplit(u,&o,&b); CHECK(o==0 && b==99);
+    NSArray *adj = [UPAdjustLine(@"T2",@"T1",95,17,4,33,NO,0,P,UPDecide(y26,P,95,17,4,NO,0),85,23) componentsSeparatedByString:@","];
+    CHECK([adj count]==cols && [[adj objectAtIndex:1] isEqualToString:@"手調"] && [[adj objectAtIndex:3] isEqualToString:@"95"]
+          && [[adj objectAtIndex:6] isEqualToString:@"33"] && [[adj objectAtIndex:19] isEqualToString:@"T1"]
+          && [[adj objectAtIndex:21] isEqualToString:@"85"] && [[adj objectAtIndex:22] isEqualToString:@"23"]);
+    // 單型
+    CHECK(UPType(NO,NO)==UPTypeNormal && UPType(YES,NO)==UPTypeAddon && UPType(NO,YES)==UPTypeDouble && UPType(YES,YES)==UPTypeAddon);
+    CHECK([UPTypeLabel(UPTypeDouble) isEqualToString:@"雙單合計・空窗一次"] && [UPTypeLabel(UPTypeNormal) isEqualToString:@"一般單"]);
+    for (NSString *mark in [NSArray arrayWithObjects:@"外送 (2)", @"外送（2）", @"雙單", @"2 筆訂單", nil]) {
+        c = UPParse([NSString stringWithFormat:@"%@\n$90\n總計 19 分鐘 (4.4 公里)\n接受\n", mark]);
+        CHECK(c.isCard && c.dbl && !c.addon && c.amount==90 && c.minutes==19);
+    }
+    // 讀不出是雙單就當一般單：品項 X2、地址、單一訂單都不算
+    for (NSString *other in [NSArray arrayWithObjects:@"外送", @"獨享", @"X2", @"外送 (1)", @"文心路2段2號", @"領取 2 份餐點", nil])
+        CHECK(!UPParse([NSString stringWithFormat:@"%@\n$90\n接受\n", other]).dbl);
+    c = UPParse(@"雙單\n+ $45\n總計 + 8 分鐘 (+ 2 公里)\n接受\n"); CHECK(UPType(c.addon,c.dbl)==UPTypeAddon);
+    // 演算行
+    j = UPDecide(y26,P,45,8,2,UPTypeAddon,0);
+    CHECK([UPFormula(45,8,j) isEqualToString:@"加單 +45元÷(8分×1.25+空窗0)=270 門檻260 接"]);
+    j = UPDecide(y26,P,85,17,4,UPTypeNormal,0);
+    CHECK([UPFormula(85,17,j) isEqualToString:@"一般 $85÷(17分×1.25+空窗8)=174 門檻260 不接"]);
+    j = UPDecide(y26,P,90,19,4.4,UPTypeDouble,0);
+    CHECK(j.gap==8 && [UPFormula(90,19,j) isEqualToString:@"雙單合計 $90÷(19分×1.25+空窗8)=170 門檻260 不接"]);
+    CHECK([UPFormula(45,8,UPDecide(y26,P,45,8,2,UPTypeNormal,0)) hasSuffix:@"=150 門檻260 不接"]);
+    CHECK([UPFormula(45,6,UPDecide(y26,U,45,6,2,UPTypeNormal,0)) hasSuffix:@"=174 門檻200 接（短單直通）"]);
+    // 加單不吃等單下降、不跳切熊貓；一般與雙單照舊
+    j = UPDecide(y26,U,45,8,2,UPTypeAddon,3600); CHECK(j.threshold==200 && j.wait==60);
+    CHECK(UPDecide(y26,U,45,8,2,UPTypeNormal,3600).threshold==180);
+    CHECK(UPDecide(y26,U,90,19,4,UPTypeDouble,3600).threshold==180);
+    CHECK(!UPSwitchHint(P,UPDecide(y26,P,45,8,2,UPTypeAddon,3600)));
+    CHECK(UPSwitchHint(P,UPDecide(y26,P,90,19,4,UPTypeDouble,600)));
+    // 30×60÷(8×1.25)=180：起點 200 是灰區，不因等很久變接
+    CHECK(UPDecide(y26,U,30,8,2,UPTypeAddon,3600).verdict==UPGrey);
+    // log 單型欄（最後一欄）
+    CHECK(cols==26 && [[UPLogHeader componentsSeparatedByString:@","] count]==26 && [UPLogHeader hasSuffix:@"shadow_flip,單型\n"]);
+    for (int t = 0; t < 3; t++) {
+        NSArray *row = [UPLogLine(@"T",90,19,4,-1,t==1,0,P,UPDecide(y26,P,90,19,4,t,0)) componentsSeparatedByString:@","];
+        NSString *want = t==1 ? @"加單\n" : t==2 ? @"雙單合計\n" : @"一般\n";
+        CHECK([row count]==26 && [[row lastObject] isEqualToString:want] && [[row objectAtIndex:9] isEqualToString:t==1 ? @"0" : @"8"]);
+    }
+    // 0.2.9（地址全是假的）
+    {
+        UPCard c=UPParse(@"新增外送訂單\n獨享\n+ $143\n+ 17 分鐘 (+ 5.0 公里) 總計\n測試店\n台中市北區測試路1號\n接受\n");
+        CHECK(c.isCard && c.addon && c.amount==143 && c.minutes==17 && c.km==5.0);
+        c=UPParse(@"新增外送訂單 (2)\n+ $60\n④ + 17 分鐘 (+ 3.5 公里) 總計\n接受\n");
+        CHECK(c.addon && c.minutes==17 && c.km==3.5);
+        CHECK(UPParse(@"$85\n5分鐘 (1.6公里)\n接受\n").minutes<0 || UPParse(@"$85\n5分鐘 (1.6公里)\n接受\n").minutes==5);
+        NSDictionary *r=UPRouteInfo(@"文心路\n$85\n包含基本報酬加成 $23.00\n總計 17 分鐘 (4.0 公里)\n• 測試超市 範例店\n■ 406台灣臺中市北屯區範例里測試八\n路一段168號\n接受\n");
+        CHECK([[r objectForKey:@"shop"] isEqualToString:@"測試超市 範例店"]);
+        CHECK([[r objectForKey:@"to"] isEqualToString:@"臺中市北屯區範例里測試八路一段168號"]);
+        r=UPRouteInfo(@"+ 17 分鐘 (+ 5.0 公里) 總計\n測試巧福\nTaiwan台中市台中市烏日區測試路\n二段150號\n接受");
+        CHECK([[r objectForKey:@"to"] isEqualToString:@"台中市烏日區測試路二段150號"]);
+        CHECK(UPRouteInfo(@"總計 17 分鐘 (4.0 公里)\n測試店\n臺中市北區測試路\n接受")==nil);  // 沒讀到「號」
+        CHECK(UPRouteInfo(@"臺中市北區測試路1號\n接受")==nil);
+        NSString *app=UPAppURL(UPParse(@"$85\n包含基本報酬加成 $23.00\n總計 17 分鐘 (4.0 公里)\n接受"),r);
+        CHECK([app hasPrefix:@"rider://q?src=uber&amt=85&bonus=23&km=4&min=17&shop=%E6%B8%AC"]);
+        CHECK([app rangeOfString:@" "].location==NSNotFound && [app rangeOfString:@"&to=%E5%8F%B0"].location!=NSNotFound);
+        CHECK([UPWebURL(r) hasPrefix:@"https://lojason1015-ui.github.io/rider/#t=%E5"]);
+        CHECK([UPNavURL(r) hasSuffix:@"&travelmode=two-wheeler&dir_action=navigate"]);
+        CHECK(UPAppURL(c,nil)==nil && UPWebURL(nil)==nil && UPNavURL(nil)==nil);
+        // 底線
+        CHECK(UPFloorWarning(1798732799,45,0,11,0)==nil); CHECK(UPFloorWarning(1798732799,44,0,5,0)!=nil);
+        CHECK(UPFloorWarning(1798732800,47,0,5,0)!=nil); CHECK(UPFloorWarning(1798732800,48,0,11,0)==nil);
+        CHECK(UPFloorWarning(1798732800,85,23,14,0)==nil); CHECK(UPFloorWarning(1798732800,85,23,17,0)!=nil); // 基本 62 < 17 分鐘底線 72.6 CHECK(UPFloorWarning(1798732800,61,0,18,0)!=nil);
+        CHECK(UPFloorWarning(1798732800,10,0,5,1)==nil);
+    }
     printf("%d checks, %d failed\n", total, fails);
     [pool drain];
     return fails!=0;

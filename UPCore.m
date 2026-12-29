@@ -55,6 +55,20 @@ NSString *UPVerdictName(UPVerdict v){
     return v == UPTake ? @"接" : v == UPGrey ? @"灰區" : v == UPSkip ? @"不接" : @"讀不全";
 }
 int UPHotZone(void){ return -1; }
+void UPFloor(NSTimeInterval epoch, double *perTrip, double *perHour){
+    BOOL y2027 = epoch >= 1798732800;
+    *perTrip = y2027 ? 48 : 45;
+    *perHour = y2027 ? 256.25 : 245;
+}
+NSString *UPFloorWarning(NSTimeInterval epoch, double amount, double bonus, double minutes, int type){
+    if (type != UPTypeNormal || amount < 0) return nil;
+    double trip, hour, base = amount - MAX(bonus, 0);
+    UPFloor(epoch, &trip, &hour);
+    if (base < trip - .05) return [NSString stringWithFormat:@"基本報酬 %.12g 低於每趟底線 %.0f", base, trip];
+    double due = minutes > 0 ? minutes * hour / 60 : 0;
+    if (base < due - .05) return [NSString stringWithFormat:@"基本報酬 %.12g 低於估計 %.0f 分鐘底線 %.1f", base, minutes, due];
+    return nil;
+}
 
 NSString *UPFormula(double amount, double minutes, UPJudge j){
     BOOL addon = j.type == UPTypeAddon;

@@ -5,6 +5,16 @@
 #import <dlfcn.h>
 #import "UPParse.h"
 #import "UPCore.h"
+#import "UPRoute.h"
+
+@interface LSApplicationWorkspace : NSObject
++ (instancetype)defaultWorkspace;
+- (BOOL)openSensitiveURL:(NSURL *)url withOptions:(NSDictionary *)options;
+@end
+static BOOL openURLString(NSString *s){
+    NSURL *u = s ? [NSURL URLWithString:s] : nil;
+    return u && [[NSClassFromString(@"LSApplicationWorkspace") defaultWorkspace] openSensitiveURL:u withOptions:nil];
+}
 
 static NSString *const kDir = @"/var/mobile/Documents/UberJudge";
 static UPSettings gSet; // 模式、兩檔門檻、空窗估；設定頁可調
@@ -53,6 +63,8 @@ static NSString *uiPath(void){ return [kDir stringByAppendingPathComponent:@"ui.
 @property(nonatomic, strong) UIView *quick;        // 浮框下方：門檻 −5／+5、空窗 −1／+1
 @property(nonatomic, strong) UIButton *check;       // ✓：展開／收起手動調整
 @property(nonatomic, strong) UIView *adjust;
+@property(nonatomic, strong) UIButton *look, *nav; // 查門牌／導航
+@property(nonatomic, strong) NSDictionary *route;  // 店名、送餐地址；只在記憶體
 @property(nonatomic, strong) UILabel *origLabel, *bonusLabel;
 @property(nonatomic) UPCard card, edited;           // 讀到的卡／調整後
 @property(nonatomic) double cardWait;               // 判單當下的等單秒數，調整時不再變
@@ -111,6 +123,14 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.passed = [self mark:@"我拒了" x:30 + half width:half];
     [root addSubview:self.took];
     [root addSubview:self.passed];
+    self.look = [self mark:@"查門牌" x:20 width:half];
+    self.nav = [self mark:@"導航" x:30 + half width:half];
+    for (UIButton *b in @[self.look, self.nav]) {
+        b.frame = CGRectMake(b.frame.origin.x, 482, half, 50);
+        [b removeTarget:self action:@selector(record:) forControlEvents:UIControlEventTouchUpInside];
+        [b addTarget:self action:@selector(openRoute:) forControlEvents:UIControlEventTouchUpInside];
+        [root addSubview:b];
+    }
     CGFloat q = (self.box.frame.size.width - 18) / 4;
     self.quick = [[UIView alloc] initWithFrame:CGRectMake(20, 368, self.box.frame.size.width, 50)];
     NSArray *names = @[@"門檻−5", @"門檻+5", @"空窗−1", @"空窗+1"];
@@ -291,6 +311,11 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.cardTime = nil;
     if (saved) [self dismiss]; else [self say:@"紀錄寫入失敗"];
 }
+- (void)openRoute:(UIButton *)b { // 用戶點了才開；不碰 Uber
+    BOOL ok = b == self.nav ? openURLString(UPNavURL(self.route))
+        : openURLString(UPAppURL(self.edited, self.route)) || openURLString(UPWebURL(self.route)); // 沒裝 App 才開網頁
+    if (ok) [self dismiss]; // 收框，免得蓋住開起來的畫面
+}
 - (void)drag:(UIPanGestureRecognizer *)g {
     CGPoint d = [g translationInView:self.button.superview];
     CGRect b = UIScreen.mainScreen.bounds;
@@ -329,6 +354,8 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     if (c.flags) [body appendFormat:@"\n⚠%@%@%@", c.flags & UPFlagStairs ? @" 樓層" : @"",
                   c.flags & UPFlagCash ? @" 收現金" : @"", c.flags & UPFlagNote ? @" 備註" : @""];
     if (UPSwitchHint(gSet, j)) [body appendString:@"\n等滿10分：切熊貓"];
+    NSString *low = UPFloorWarning(nowEpoch(), c.amount, c.bonus, c.minutes, j.type);
+    if (low) [body appendFormat:@"\n⚠%@", low];
     if (!saved) [body appendString:@"\n紀錄寫入失敗"];
     NSMutableParagraphStyle *mid = [NSMutableParagraphStyle new];
     mid.alignment = NSTextAlignmentCenter;
@@ -351,7 +378,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 - (UPJudge)judge:(UPCard)c {
     return UPDecide(nowEpoch(), gSet, c.amount, c.minutes, c.km, UPType(c.addon, c.dbl), self.cardWait);
 }
-- (void)show:(UPCard)c {
+- (void)show:(UPCard)c route:(NSDictionary *)route {
     if (!c.isCard) { [self say:UPText(c)]; return; }
     [self endCard];
     self.card = self.edited = c;
@@ -364,6 +391,10 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.check.backgroundColor = [UIColor colorWithWhite:0.35 alpha:1];
     self.check.hidden = self.took.hidden = self.passed.hidden = self.quick.hidden = NO;
     if (j.verdict == UPTake) AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);
+    self.route = route;
+    for (UIButton *b in @[self.look, self.nav]) { // 地址沒讀到就變灰
+        b.hidden = NO; b.enabled = route != nil; b.alpha = route ? 1 : 0.35;
+    }
     [self tick];
 }
 - (BOOL)amountEdited { return self.edited.amount != self.card.amount || self.edited.bonus != self.card.bonus; }
@@ -377,7 +408,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 - (void)toggleAdjust {
     if (self.adjust) { [self closeAdjust]; [self commitAdjust]; return; }
     CGFloat w = self.box.frame.size.width;
-    self.adjust = [[UIView alloc] initWithFrame:CGRectMake(20, 482, w, 120)];
+    self.adjust = [[UIView alloc] initWithFrame:CGRectMake(20, 540, w, 120)];
     self.adjust.backgroundColor = [UIColor colorWithWhite:0 alpha:0.92];
     self.adjust.layer.cornerRadius = 14;
     NSArray *titles = @[@"−10", @"−1", @"+1", @"+10"];
@@ -437,8 +468,9 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.dirty = NO;
     [self closeAdjust];
     self.check.hidden = self.took.hidden = self.passed.hidden = self.quick.hidden = YES;
+    self.look.hidden = self.nav.hidden = YES;
 }
-- (void)dismiss { [self endCard]; self.box.hidden = YES; }
+- (void)dismiss { [self endCard]; self.route = nil; self.box.hidden = YES; }
 - (void)say:(NSString *)t {
     [self endCard];
     self.box.backgroundColor = [UIColor colorWithWhite:0 alpha:0.9];
@@ -461,6 +493,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             UPCard card = { NO, NO, -1, -1, -1, -1, 0, NO };
             BOOL ok;
+            NSDictionary *route = nil;
             @autoreleasepool {
                 VNRecognizeTextRequest *req = [VNRecognizeTextRequest new];
                 req.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
@@ -474,11 +507,11 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
                     NSString *s = [o topCandidates:1].firstObject.string;
                     if (s) [text appendFormat:@"%@\n", s];
                 }
-                if (ok) card = UPParse(text);
+                if (ok) { card = UPParse(text); route = card.isCard ? UPRouteInfo(text) : nil; }
             }
             dispatch_async(dispatch_get_main_queue(), ^{
                 self.busy = NO;
-                if (ok) [self show:card]; else [self say:@"辨識失敗"];
+                if (ok) [self show:card route:route]; else [self say:@"辨識失敗"];
             });
         });
     });
