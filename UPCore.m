@@ -152,11 +152,35 @@ NSString *UPTripLine(NSString *time, NSString *event, int mode, double minutes){
     put(a, 23, [NSString stringWithFormat:@"%.2f", MAX(minutes, 0)]);
     return join(a);
 }
+double UPDrop(double idleSec){ return MIN(MAX(floor(idleSec/60.0),0),20); }
+static double pausedIn(NSArray *rests, double a, double b){
+    double s=0;
+    for(NSArray *r in rests){
+        double f=[[r objectAtIndex:0] doubleValue], t=[[r objectAtIndex:1] doubleValue];
+        if(t<=0) t=b;
+        s+=MAX(0, MIN(t,b)-MAX(f,a));
+    }
+    return s;
+}
+static NSInteger byStart(id a, id b, void *c){ (void)c; return [[a objectForKey:@"start"] compare:[b objectForKey:@"start"]]; }
+BOOL UPHour(NSArray *trips, NSArray *rests, double now, double *got, int *leftMin){
+    double start=0, sum=0;
+    for(NSDictionary *t in [trips sortedArrayUsingFunction:byStart context:NULL]){
+        double ts=[[t objectForKey:@"start"] doubleValue];
+        if(ts>now || ts<now-86400) continue;
+        if(start<=0 || ts-start-pausedIn(rests,start,ts)>=3600){ start=ts; sum=0; }
+        sum+=[[t objectForKey:@"amt"] doubleValue];
+    }
+    double used=start>0 ? now-start-pausedIn(rests,start,now) : 0;
+    if(start<=0 || used>=3600) return NO;
+    *got=sum; *leftMin=(int)ceil((3600-used)/60.0);
+    return YES;
+}
 int UPTier(double amount, double km, double fat, double normal, double idleSec){
     if(amount<0 || km<0) return -1;
     double rate=amount*60.0/(6.0+2.2*km);
-    int t=rate>=fat-1e-9 ? UPFat : (rate>=normal-1e-9 ? UPNormalTier : UPGrind);
-    return (t==UPNormalTier && idleSec>300) ? UPFat : t; // 跟熊貓一樣：空等超過 5 分
+    double d=UPDrop(idleSec);
+    return rate>=fat-d-1e-9 ? UPFat : (rate>=normal-d-1e-9 ? UPNormalTier : UPGrind);
 }
 NSString *UPTierName(int tier){ return tier==UPFat ? @"肥單" : tier==UPNormalTier ? @"普通" : tier==UPGrind ? @"功德單" : @"讀不全"; }
 NSString *UPSimpleText(double amount, double minutes, double km, double fat, int tier, int type, double now){
@@ -166,7 +190,6 @@ NSString *UPSimpleText(double amount, double minutes, double km, double fat, int
     if(tier<0) return s;
     double est=6.0+2.2*km, need=fat*est/60.0-amount;
     if(tier!=UPFat) [s appendFormat:@"\n離肥單差$%.0f",ceil(need-1e-9)];
-    else if(need>1e-9) [s appendString:@"\n空等超過5分，算肥單"];
     else [s appendFormat:@"\n超過肥單$%.0f",floor(-need+1e-9)];
     NSDateFormatter *f=[[NSDateFormatter alloc] init];
     [f setLocale:[[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"]];

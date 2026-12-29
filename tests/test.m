@@ -181,7 +181,16 @@ int main(void){
     // 跟熊貓同一套
     CHECK(UPTier(107,4.7,280,250,0)==UPFat);
     CHECK(UPTier(50,4.7,280,250,0)==UPGrind);
-    CHECK(UPTier(70,4.7,280,250,0)==UPNormalTier && UPTier(70,4.7,280,250,301)==UPFat);
+    CHECK(UPTier(74,4.7,280,250,0)==UPNormalTier && UPTier(74,4.7,280,250,900)==UPFat);
+    CHECK(UPDrop(30)==0 && UPDrop(600)==10 && UPDrop(9999)==20);
+    {
+        NSArray *tr=@[@{@"start":@1000000,@"amt":@60},@{@"start":@1001000,@"amt":@80}];
+        double got=0; int left=0;
+        CHECK(UPHour(tr,nil,1001200,&got,&left) && got==140 && left==40);
+        CHECK(!UPHour(tr,nil,1004000,&got,&left));
+        CHECK(UPHour(tr,@[@[@1000600,@1001600]],1004000,&got,&left) && left==10);
+        CHECK(!UPHour(@[],nil,1,&got,&left));
+    }
     CHECK(UPTier(-1,4.7,280,250,0)==-1);
     CHECK([UPSimpleText(50,21,4.7,280,UPGrind,UPTypeNormal,1798732800) rangeOfString:@"$50　21分　4.7公里\n離肥單差$27\n每分鐘賺$3.1"].location==0);
     CHECK([UPSimpleText(47,8,1,280,UPFat,UPTypeNormal,1798732800) rangeOfString:@"低於底線$48"].location!=NSNotFound);
