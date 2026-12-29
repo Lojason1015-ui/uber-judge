@@ -199,17 +199,17 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [self closeMenu];
     [self dismiss];
     CGRect b = UIScreen.mainScreen.bounds;
-    CGFloat x = MIN(MAX(self.button.center.x - 105, 8), b.size.width - 218);
-    CGFloat y = MIN(CGRectGetMaxY(self.button.frame) + 8, b.size.height - 300);
-    self.menu = [[UIView alloc] initWithFrame:CGRectMake(x, y, 210, 264)];
-    NSArray *titles = @[@"等單歸零", [NSString stringWithFormat:@"模式：%s", UPModeName(gSet.mode)], @"設定", @"關閉浮標", @"取消"];
+    CGFloat x = MIN(MAX(self.button.center.x - 70, 8), b.size.width - 148);
+    CGFloat y = MIN(CGRectGetMaxY(self.button.frame) + 6, b.size.height - 200);
+    self.menu = [[UIView alloc] initWithFrame:CGRectMake(x, y, 140, 172)];
+    NSArray *titles = @[@"等單歸零", [NSString stringWithFormat:@"模式：%@", @(UPModeName(gSet.mode))], @"設定", @"關閉浮標", @"取消"];
     SEL actions[] = { @selector(reset), @selector(toggleMode), @selector(openSettings), @selector(closeFloat), @selector(closeMenu) };
     for (NSUInteger i = 0; i < 5; i++) {
         UIButton *m = [UIButton buttonWithType:UIButtonTypeCustom];
-        m.frame = CGRectMake(0, i * 54, 210, 48);
-        m.layer.cornerRadius = 12;
+        m.frame = CGRectMake(0, i * 35, 140, 32);
+        m.layer.cornerRadius = 8;
         m.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.95];
-        m.titleLabel.font = [UIFont boldSystemFontOfSize:20];
+        m.titleLabel.font = [UIFont boldSystemFontOfSize:14];
         [m setTitle:titles[i] forState:UIControlStateNormal];
         [m addTarget:self action:actions[i] forControlEvents:UIControlEventTouchUpInside];
         [self.menu addSubview:m];
@@ -245,7 +245,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     gSet.mode = gSet.mode == UPModeUber ? UPModePanda : UPModeUber;
     [self closeMenu];
     [self refreshSettings]; [self tick]; [self save];
-    if (fromMenu) [self say:[NSString stringWithFormat:@"模式：%s\n目前門檻 %.0f", UPModeName(gSet.mode), UPThreshold(gSet, [self waited])]];
+    if (fromMenu) [self say:[NSString stringWithFormat:@"模式：%@\n目前門檻 %.0f", @(UPModeName(gSet.mode)), UPThreshold(gSet, [self waited])]];
 }
 - (void)openSettings {
     [self closeMenu];
@@ -272,7 +272,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [self refreshSettings];
 }
 - (void)refreshSettings {
-    [self.modeButton setTitle:[NSString stringWithFormat:@"模式：%s（點我切換）", UPModeName(gSet.mode)] forState:UIControlStateNormal];
+    [self.modeButton setTitle:[NSString stringWithFormat:@"模式：%@（點我切換）", @(UPModeName(gSet.mode))] forState:UIControlStateNormal];
     self.pandaLabel.text = [NSString stringWithFormat:@"熊貓可跑 %.0f", gSet.panda];
     self.uberLabel.text = [NSString stringWithFormat:@"只跑Uber %.0f", gSet.uber];
     self.gapLabel.text = [NSString stringWithFormat:@"空窗估 %.0f 分", gSet.gap];
@@ -349,8 +349,8 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 - (NSAttributedString *)render:(UPCard)c judge:(UPJudge)j manual:(BOOL)manual saved:(BOOL)saved {
     NSString *head = j.verdict == UPTake ? @"接" : j.verdict == UPGrey ? @"灰區" : j.verdict == UPSkip ? @"不接" : @"讀不全";
     NSString *from = gSet.mode == UPModeUber ? [NSString stringWithFormat:@"（起點 %.0f）", gSet.uber] : @"";
-    NSMutableString *body = [NSMutableString stringWithFormat:@"%@%@\n%@\n%s%@",
-                             UPTypeLabel(j.type), manual ? @"（手調）" : @"", UPFormula(c.amount, c.minutes, j), UPModeName(gSet.mode), from];
+    NSMutableString *body = [NSMutableString stringWithFormat:@"%@%@\n%@\n%@%@",
+                             UPTypeLabel(j.type), manual ? @"（手調）" : @"", UPFormula(c.amount, c.minutes, j), @(UPModeName(gSet.mode)), from];
     if (c.flags) [body appendFormat:@"\n⚠%@%@%@", c.flags & UPFlagStairs ? @" 樓層" : @"",
                   c.flags & UPFlagCash ? @" 收現金" : @"", c.flags & UPFlagNote ? @" 備註" : @""];
     if (UPSwitchHint(gSet, j)) [body appendString:@"\n等滿10分：切熊貓"];
