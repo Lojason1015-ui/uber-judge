@@ -152,6 +152,10 @@ NSString *UPTripLine(NSString *time, NSString *event, int mode, double minutes){
     put(a, 23, [NSString stringWithFormat:@"%.2f", MAX(minutes, 0)]);
     return join(a);
 }
+double UPJudgeMinutes(double km, double sysMin){
+    double base=6.0+2.2*km, given=sysMin>0 ? MAX(sysMin-base,0) : 0;
+    return base+MAX(5.0-given,0);
+}
 double UPDrop(double idleSec){ return MIN(MAX(floor(idleSec/60.0),0),20); }
 static double pausedIn(NSArray *rests, double a, double b){
     double s=0;
@@ -183,17 +187,19 @@ int UPTier(double amount, double km, double fat, double normal, double idleSec){
     return rate>=fat-d-1e-9 ? UPFat : (rate>=normal-d-1e-9 ? UPNormalTier : UPGrind);
 }
 NSString *UPTierName(int tier){ return tier==UPFat ? @"肥單" : tier==UPNormalTier ? @"普通" : tier==UPGrind ? @"功德單" : @"讀不全"; }
-NSString *UPSimpleText(double amount, double minutes, double km, double fat, int tier, int type, double now){
+NSString *UPSimpleText(double amount, double minutes, double km, double fat, int tier, int type, double now, BOOL errand){
     NSMutableString *s=[NSMutableString stringWithFormat:@"$%@　%@分　%@公里%@",
         amount<0 ? @"?" : [NSString stringWithFormat:@"%.0f",amount], minutes<0 ? @"?" : [NSString stringWithFormat:@"%.0f",minutes],
         km<0 ? @"?" : [NSString stringWithFormat:@"%.1f",km], type==UPTypeNormal ? @"" : [@"　" stringByAppendingString:UPTypeName(type)]];
     if(tier<0) return s;
-    double est=6.0+2.2*km, need=fat*est/60.0-amount;
-    if(tier!=UPFat) [s appendFormat:@"\n離肥單差$%.0f",ceil(need-1e-9)];
+    double est=errand ? UPJudgeMinutes(km,minutes) : 6.0+2.2*km, need=fat*est/60.0-amount;
+    if(errand){ if(tier==UPGrind) [s appendFormat:@"\n差$%.0f才接",ceil(need-1e-9)]; } // fat 傳入普通門檻
+    else if(tier!=UPFat) [s appendFormat:@"\n離肥單差$%.0f",ceil(need-1e-9)];
     else [s appendFormat:@"\n超過肥單$%.0f",floor(-need+1e-9)];
     NSDateFormatter *f=[[NSDateFormatter alloc] init];
     [f setLocale:[[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"]];
     [f setDateFormat:@"HH:mm"];
+    if(est>6.0+2.2*km+1e-9) [s appendFormat:@"\n含跑腿%.0f分",ceil(est-6.0-2.2*km-1e-9)];
     [s appendFormat:@"\n每分鐘賺$%.1f　預估%@送完",amount/est,[f stringFromDate:[NSDate dateWithTimeIntervalSince1970:now+est*60]]];
     double trip, hour; UPFloor(now,&trip,&hour);
     if(type==UPTypeNormal && amount<trip-.05) [s appendFormat:@"\n⚠低於底線$%.0f",trip];

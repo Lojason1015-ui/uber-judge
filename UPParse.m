@@ -20,8 +20,8 @@ UPCard UPParse(NSString *text){
     if (!anchor) return c;
     c.isCard = YES;
     NSMutableString *t = [NSMutableString stringWithString:[text substringToIndex:[anchor range].location]];
-    if (find(@"上樓|爬樓|[0-9０-９]+[ \\t]*樓", t)) c.flags |= UPFlagStairs;
-    if (find(@"現金|收現|貨到付款", t)) c.flags |= UPFlagCash;
+    if (find(@"上樓|爬樓|打電話|來電|電聯|[0-9０-９]+[ \\t]*樓", t)) c.flags |= UPFlagStairs;
+    if (find(@"現金|收現|貨到付款|找零|找錢", t)) c.flags |= UPFlagCash;
     if (find(@"備註", t)) c.flags |= UPFlagNote;
     // 雙單只認明寫的整行字樣（未用實機卡片驗證）；讀不出就當一般單
     if (find(@"(?m)^[ \\t]*(外送[ \\t]*[(（][ \\t]*2[ \\t]*[)）]|雙單|2[ \\t]*筆訂單)[ \\t]*$", t)) c.dbl = YES;

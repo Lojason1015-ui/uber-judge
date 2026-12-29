@@ -543,14 +543,15 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 }
 - (void)paint:(UPCard)c tier:(int)tier idle:(double)idle saved:(BOOL)saved {
     int type = UPType(c.addon, c.dbl);
-    NSMutableString *body = [NSMutableString stringWithString:UPSimpleText(c.amount, c.minutes, c.km, gFat - UPDrop(idle), tier, type, nowEpoch())];
+    BOOL errand = (c.flags & (UPFlagStairs | UPFlagCash)) != 0;
+    NSMutableString *body = [NSMutableString stringWithString:UPSimpleText(c.amount, c.minutes, c.km, (errand ? gNormal : gFat) - UPDrop(idle), tier, type, nowEpoch(), errand)];
     if (UPDrop(idle) > 0) [body appendFormat:@"\n等單中 門檻降%.0f", UPDrop(idle)];
-    if (c.flags) [body appendFormat:@"\n⚠%@%@%@", c.flags & UPFlagStairs ? @" 樓層" : @"",
-                  c.flags & UPFlagCash ? @" 收現金" : @"", c.flags & UPFlagNote ? @" 備註" : @""];
+    if (c.flags) [body appendFormat:@"\n⚠%@%@%@", c.flags & UPFlagStairs ? @" 上樓/電話" : @"",
+                  c.flags & UPFlagCash ? @" 現金/找錢" : @"", c.flags & UPFlagNote ? @" 備註" : @""];
     if (!saved) [body appendString:@"\n紀錄寫入失敗"];
     NSMutableParagraphStyle *mid = [NSMutableParagraphStyle new];
     mid.alignment = NSTextAlignmentCenter;
-    NSMutableAttributedString *t = [[NSMutableAttributedString alloc] initWithString:[UPTierName(tier) stringByAppendingString:@"\n"]
+    NSMutableAttributedString *t = [[NSMutableAttributedString alloc] initWithString:[(errand && tier >= 0 ? (tier == UPGrind ? @"不接" : @"接") : UPTierName(tier)) stringByAppendingString:@"\n"]
         attributes:@{NSFontAttributeName: [UIFont boldSystemFontOfSize:34], NSForegroundColorAttributeName: UIColor.whiteColor,
                      NSParagraphStyleAttributeName: mid}];
     [t appendAttributedString:[[NSAttributedString alloc] initWithString:body
@@ -571,7 +572,9 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     if (self.resting) [self resume]; // 看到派單就是在線上
     [self goOnline];
     double idle = self.trips.count ? 0 : -self.since.timeIntervalSinceNow;
-    int tier = UPTier(c.amount, c.km, gFat, gNormal, idle);
+    BOOL errand = (c.flags & (UPFlagStairs | UPFlagCash)) != 0;
+    double amt = errand && c.km >= 0 && c.amount >= 0 ? c.amount * (6.0 + 2.2 * c.km) / UPJudgeMinutes(c.km, c.minutes) : c.amount;
+    int tier = UPTier(amt, c.km, gFat, gNormal, idle);
     BOOL saved = logAppend(UPCardLine(stamp(), c.amount, c.minutes, c.km, UPType(c.addon, c.dbl), gFat, tier));
     [self paint:c tier:tier idle:idle saved:saved];
     [self expire];

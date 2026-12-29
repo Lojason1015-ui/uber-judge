@@ -192,9 +192,11 @@ int main(void){
         CHECK(!UPHour(@[],nil,1,&got,&left));
     }
     CHECK(UPTier(-1,4.7,280,250,0)==-1);
-    CHECK([UPSimpleText(50,21,4.7,280,UPGrind,UPTypeNormal,1798732800) rangeOfString:@"$50　21分　4.7公里\n離肥單差$27\n每分鐘賺$3.1"].location==0);
-    CHECK([UPSimpleText(47,8,1,280,UPFat,UPTypeNormal,1798732800) rangeOfString:@"低於底線$48"].location!=NSNotFound);
-    CHECK([UPSimpleText(46,8,1,280,UPFat,UPTypeNormal,1798732799) rangeOfString:@"低於底線"].location==NSNotFound);
+    CHECK(fabs(UPJudgeMinutes(4.7,0)-21.34)<1e-9 && fabs(UPJudgeMinutes(4.7,19)-18.68)<1e-9 && fabs(UPJudgeMinutes(4.7,40)-16.34)<1e-9);
+    CHECK([UPSimpleText(50,19,4.7,250,UPGrind,UPTypeNormal,1798732800,YES) rangeOfString:@"差$28才接"].location!=NSNotFound);
+    CHECK([UPSimpleText(50,40,4.7,280,UPGrind,UPTypeNormal,1798732800,NO) rangeOfString:@"$50　40分　4.7公里\n離肥單差$27\n每分鐘賺$3.1"].location==0);
+    CHECK([UPSimpleText(47,8,1,280,UPFat,UPTypeNormal,1798732800,NO) rangeOfString:@"低於底線$48"].location!=NSNotFound);
+    CHECK([UPSimpleText(46,8,1,280,UPFat,UPTypeNormal,1798732799,NO) rangeOfString:@"低於底線"].location==NSNotFound);
     CHECK([[UPCardLine(@"t",50,21,4.7,UPTypeNormal,280,UPGrind) componentsSeparatedByString:@","] count]==26);
     // 接單偵測（假店名）
     CHECK(UPPickupSeen(@"測試便當 範例店\n前往取餐",@"測試便當 範例店"));

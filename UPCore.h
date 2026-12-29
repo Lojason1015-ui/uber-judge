@@ -63,9 +63,10 @@ NSString *UPTripLine(NSString *time, NSString *event, int mode, double minutes);
 enum { UPGrind = 0, UPNormalTier = 1, UPFat = 2 };
 int UPTier(double amount, double km, double fat, double normal, double idleSec); // 讀不到回 -1
 NSString *UPTierName(int tier);
+double UPJudgeMinutes(double km, double sysMin); // 自估＋(5−系統多給)：打電話上樓找錢
 double UPDrop(double idleSec); // 等單每 1 分門檻降 1，最多 20
 // 接單起一小時倒數，暫停時間不算。trips=[{start,amt}]，rests=[[起,訖]]（訖 0＝還在休）。沒有進行中的時段回 NO
 BOOL UPHour(NSArray *trips, NSArray *rests, double now, double *got, int *leftMin);
 // 判單框第二行起：金額公里分鐘、離肥單差、每分鐘賺、幾點送完、底線提醒。時薪不顯示
-NSString *UPSimpleText(double amount, double minutes, double km, double fat, int tier, int type, double now);
+NSString *UPSimpleText(double amount, double minutes, double km, double fat, int tier, int type, double now, BOOL errand); // errand：上樓／電話／找錢，時間加 5 分，只判接不接
 NSString *UPCardLine(NSString *time, double amount, double minutes, double km, int type, double fat, int tier);
