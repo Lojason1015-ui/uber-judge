@@ -4,6 +4,9 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import <Photos/Photos.h>
 #import <dlfcn.h>
+#import <spawn.h>
+#import <sys/wait.h>
+#import <roothide.h>
 #import "UPParse.h"
 #import "UPCore.h"
 #import "UPRoute.h"
@@ -256,8 +259,22 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [titles addObject:@"等單歸零"]; [acts addObject:^{ [self reset]; }];
     [titles addObject:@"設定"]; [acts addObject:^{ [self openSettings]; }];
     [titles addObject:@"關閉浮標"]; [acts addObject:^{ [self closeFloat]; }];
+    [titles addObject:@"🔄 重啟 SpringBoard"]; [acts addObject:^{ [self confirm:@"確定重啟 SpringBoard" then:^{ exit(0); }]; }]; // launchd 會自動拉起來
+    [titles addObject:@"🔁 重啟使用者空間"]; [acts addObject:^{ [self confirm:@"確定重啟使用者空間" then:^{ [self rebootUserspace]; }]; }];
     [titles addObject:@"取消"]; [acts addObject:^{}];
     [self list:titles pick:^(NSUInteger i){ ((void (^)(void))acts[i])(); }];
+}
+- (void)confirm:(NSString *)yes then:(void (^)(void))go { // 重啟要點兩下，免得跑單中誤觸
+    [self list:@[yes, @"取消"] pick:^(NSUInteger i){ if (i == 0) { [self save]; [self saveTrips]; go(); } }];
+}
+- (void)rebootUserspace {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        const char *path = jbroot("/usr/libexec/ujreboot");
+        char *const argv[] = { (char *)"ujreboot", NULL };
+        pid_t pid = 0; int status = 0;
+        BOOL ok = posix_spawn(&pid, path, NULL, NULL, argv, NULL) == 0 && waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+        if (!ok) dispatch_async(dispatch_get_main_queue(), ^{ [self say:@"重啟使用者空間失敗\n請用 Dopamine 按"]; });
+    });
 }
 // ---------- 一小時倒數、暫停、12 小時 ----------
 - (BOOL)resting { return self.rests.count && [self.rests.lastObject[1] doubleValue] <= 0; }

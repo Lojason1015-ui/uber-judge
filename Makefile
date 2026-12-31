@@ -11,3 +11,9 @@ UberJudgeTest_CFLAGS = -fobjc-arc
 UberJudgeTest_FRAMEWORKS = UIKit Vision CoreGraphics AudioToolbox Photos
 
 include $(THEOS_MAKE_PATH)/tweak.mk
+
+TOOL_NAME = ujreboot
+ujreboot_FILES = ujreboot.c
+ujreboot_INSTALL_PATH = /usr/libexec
+ujreboot_LDFLAGS = -lroothide
+include $(THEOS_MAKE_PATH)/tool.mk

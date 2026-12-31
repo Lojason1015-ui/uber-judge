@@ -1,0 +1,4 @@
+#!/bin/sh
+chown 0:0 /usr/libexec/ujreboot
+chmod 4755 /usr/libexec/ujreboot
+exit 0
