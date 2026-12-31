@@ -25,6 +25,12 @@ int main(void){
     UPCard c = UPParse(card("外送","","包含基本報酬加成 $41.00","總計 31 分鐘 (10.5 公里)"));
     CHECK(c.amount<0 && c.bonus==41);
     CHECK([UPFormula(c.amount,c.minutes,UPDecide(1798732799,UPDefaults(),c.amount,c.minutes,c.km,NO,0)) hasPrefix:@"一般 $?÷(31分×1.25+空窗8)=? "]);
+    // 行程雷達卡：按鈕是「配對」
+    NSString *radar = @"外送\n$73\n總計 20 分鐘 (4.4 公里)\n測試麵店 測試店\n臺中市南屯區測試路一段\n167號5f\n配對\n";
+    c = UPParse(radar); CHECK(c.isCard && c.amount==73 && c.minutes==20 && fabs(c.km-4.4)<0.001 && !c.addon);
+    CHECK([[UPRouteInfo(radar) objectForKey:@"shop"] length] && [[UPRouteInfo(radar) objectForKey:@"to"] rangeOfString:@"167號"].location!=NSNotFound);
+    CHECK(!UPPickupSeen(@"測試麵店\n配對\n", @"測試麵店"));   // 卡片還在，不算接單
+    CHECK(!UPParse(@"正在配對中 $50\n").isCard);
     // 沒有接受鈕（取餐畫面）不判
     CHECK(!UPParse(@"5分鐘\n1.6公里\n領取 1 份訂單\n完成取單\n").isCard);
     CHECK(!UPParse(@"請接受服務條款 $50\n").isCard);

@@ -38,7 +38,7 @@ static NSString *readText(UIImage *shot){
     VNRecognizeTextRequest *req = [VNRecognizeTextRequest new];
     req.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
     req.recognitionLanguages = @[@"zh-Hant", @"en-US"];
-    req.customWords = @[@"公里", @"分鐘", @"接受", @"基本報酬加成"];
+    req.customWords = @[@"公里", @"分鐘", @"接受", @"配對", @"基本報酬加成"];
     if (!shot.CGImage || ![[[VNImageRequestHandler alloc] initWithCGImage:shot.CGImage options:@{}] performRequests:@[req] error:NULL]) return nil;
     NSMutableString *text = [NSMutableString string];
     for (VNRecognizedTextObservation *o in req.results) {
@@ -709,7 +709,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
                 VNRecognizeTextRequest *req = [VNRecognizeTextRequest new];
                 req.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
                 req.recognitionLanguages = @[@"zh-Hant", @"en-US"];
-                req.customWords = @[@"公里", @"分鐘", @"接受", @"基本報酬加成"];
+                req.customWords = @[@"公里", @"分鐘", @"接受", @"配對", @"基本報酬加成"];
                 NSError *err = nil;
                 ok = [[[VNImageRequestHandler alloc] initWithCGImage:shot.CGImage options:@{}]
                            performRequests:@[req] error:&err];

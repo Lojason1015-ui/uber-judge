@@ -58,7 +58,7 @@ NSDictionary *UPRouteInfo(NSString *text){
     }
     NSInteger end=-1, start=-1;
     for(NSInteger i=(NSInteger)[lines count]-1;i>=0;i--)
-        if(has([lines objectAtIndex:i],@"^接\\s*受\\s*(訂單)?$")){ end=i; break; }
+        if(has([lines objectAtIndex:i],@"^(接\\s*受\\s*(訂單)?|配\\s*對)$")){ end=i; break; }
     for(NSInteger i=end-1;i>=0;i--)
         if(has([lines objectAtIndex:i],@"分鐘\\s*[(（].*公里")){ start=i; break; }
     if(start<0) return nil;
@@ -113,7 +113,7 @@ NSString *UPAppleURL(NSDictionary *r){
 static NSString *squash(NSString *s){ return sub(s ?: @"",@"[\\s\\-()（）\\[\\]・·.,，。|｜]+",@""); }
 BOOL UPPickupSeen(NSString *screen, NSString *shop){
     NSString *n=squash(shop);
-    if([n length]<3 || has(screen ?: @"",@"接\\s*受")) return NO;
+    if([n length]<3 || has(screen ?: @"",@"接\\s*受|配\\s*對")) return NO;
     if([n length]>6) n=[n substringToIndex:6];
     return [squash(screen) rangeOfString:n].location!=NSNotFound;
 }

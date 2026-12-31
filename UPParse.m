@@ -16,7 +16,7 @@ UPCard UPParse(NSString *text){
     UPCard c = { NO, NO, -1, -1, -1, -1, 0, NO };
     if (![text length]) return c;
     // 「接受」只當錨點：整行就是接受鈕才算接單卡
-    NSTextCheckingResult *anchor = find(@"(?m)^[ \\t]*接[ \\t]*受[ \\t]*(訂單)?[ \\t]*$", text);
+    NSTextCheckingResult *anchor = find(@"(?m)^[ \\t]*(接[ \\t]*受[ \\t]*(訂單)?|配[ \\t]*對)[ \\t]*$", text);
     if (!anchor) return c;
     c.isCard = YES;
     NSMutableString *t = [NSMutableString stringWithString:[text substringToIndex:[anchor range].location]];
