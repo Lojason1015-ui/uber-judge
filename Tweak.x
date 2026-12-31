@@ -87,6 +87,7 @@ static NSString *uiPath(void){ return [kDir stringByAppendingPathComponent:@"ui.
 @interface UPCtl : NSObject
 @property(nonatomic, strong) UPWindow *win;
 @property(nonatomic, strong) UIButton *button, *box;
+@property(nonatomic) BOOL slowDue;
 @property(nonatomic) BOOL busy, mini, closed; // 縮小／關閉（只是藏起來）
 @property(nonatomic, strong) UIButton *tab;    // 關閉後右邊的小條，長按叫回
 @property(nonatomic, strong) UIView *menu, *settings;
@@ -374,10 +375,10 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     if (away && !self.away) { [self closeMenu]; [self closeSettings]; [self dismiss]; }
     self.away = away;
     self.win.hidden = away && !self.trips.count; // 別的 App：沒在計時就整個收起
-    if (++self.beats % 3 == 0) {
-        [self tick];
-        if (!away && !self.peeking && !self.manualOnly && !self.closed) [self scan];
-    }
+    BOOL slow = ++self.beats % 3 == 0;
+    if (slow) [self tick];
+    // 新派單每秒找一次；接單偵測、收框照舊 3 秒一次。上一輪還沒讀完就等下一秒
+    if (!away && !self.peeking && !self.manualOnly && !self.closed) { if (slow) self.slowDue = YES; [self scan]; }
 }
 - (void)scan { // 在 Uber 畫面定時讀一次：有新派單就跳判讀；沒卡片再看是不是接單了。文字只在記憶體
     if (self.menu || self.settings || self.resting) return;
@@ -408,7 +409,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
             }];
         }
         if (cut) CGImageRelease(cut);
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             UPCard card = { NO, NO, -1, -1, -1, -1, 0, NO };
             NSDictionary *route = nil;
             NSString *text = nil;
@@ -425,6 +426,8 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
                     if (![UPCardKey(card) isEqualToString:self.lastKey]) [self show:card route:route];
                     return;
                 }
+                if (!self.slowDue) return;
+                self.slowDue = NO;
                 if (!(self.boxY > 0 && !self.box.hidden) && ++self.gone >= 2 && self.lastKey) { self.lastKey = nil; if (!self.look.hidden) [self dismiss]; }
                 NSDictionary *p = self.pending; // 剛看過的單：畫面出現店名兩次＝接了
                 if (![p[@"shop"] length] || nowEpoch() - [p[@"at"] doubleValue] > 180) return;
