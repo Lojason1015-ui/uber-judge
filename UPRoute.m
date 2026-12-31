@@ -102,13 +102,13 @@ NSString *UPWebURL(NSDictionary *r){
     NSString *to=[r objectForKey:@"to"];
     return [to length] ? [@"https://lojason1015-ui.github.io/rider/#t=" stringByAppendingString:enc(to)] : nil;
 }
-NSString *UPNavURL(NSDictionary *r){
-    NSString *to=[r objectForKey:@"to"];
-    return [to length] ? [NSString stringWithFormat:@"https://www.google.com/maps/dir/?api=1&destination=%@&travelmode=two-wheeler&dir_action=navigate",enc(to)] : nil;
+NSString *UPNavURL(NSDictionary *r){ // 導航去店家取餐（派單卡上店家只有店名），不去客人家
+    NSString *shop=[r objectForKey:@"shop"];
+    return [shop length] ? [NSString stringWithFormat:@"https://www.google.com/maps/dir/?api=1&destination=%@&travelmode=two-wheeler&dir_action=navigate",enc(shop)] : nil;
 }
 NSString *UPAppleURL(NSDictionary *r){
-    NSString *to=[r objectForKey:@"to"];
-    return [to length] ? [NSString stringWithFormat:@"maps://?daddr=%@&dirflg=d",enc(to)] : nil;
+    NSString *shop=[r objectForKey:@"shop"];
+    return [shop length] ? [NSString stringWithFormat:@"maps://?daddr=%@&dirflg=d",enc(shop)] : nil;
 }
 static NSString *squash(NSString *s){ return sub(s ?: @"",@"[\\s\\-()（）\\[\\]・·.,，。|｜]+",@""); }
 BOOL UPPickupSeen(NSString *screen, NSString *shop){

@@ -192,6 +192,26 @@ int main(void){
         CHECK(!UPHour(@[],nil,1,&got,&left));
     }
     CHECK(UPTier(-1,4.7,280,250,0)==-1);
+    // 跨年管制區（只看送餐地址，西屯區那幾條路）
+    CHECK(UPClosed(@"臺中市西屯區凱旋路1號",1798707600) && UPClosed(@"台中市西屯區經貿路二段1號",1798707600));
+    CHECK(!UPClosed(@"臺中市北屯區敦化路一段1號",1798707600));                 // 同名路、不同區
+    CHECK(!UPClosed(@"臺中市西屯區河南路1號",1798707600) && !UPClosed(nil,1798707600));
+    CHECK(!UPClosed(@"臺中市西屯區凱旋路1號",1798675199) && !UPClosed(@"臺中市西屯區凱旋路1號",1798747200));
+    // 跨年夜加成版：12/31 17:00～24:00，卡片有寫加成才用卡片分鐘判
+    CHECK(UPNightTier(96,17,34,1798707600,0)==UPNormalTier);   // 5.6/分
+    CHECK(UPNightTier(90,17,34,1798707600,0)==UPGrind);        // 5.3/分
+    CHECK(UPNightTier(90,17,34,1798707600,1200)==UPNormalTier);// 等20分降到310
+    CHECK(UPNightTier(96,17,34,1798707599,0)==-1 && UPNightTier(96,17,34,1798732800,0)==-1);
+    CHECK(UPNightTier(96,17,-1,1798707600,0)==-1 && UPNightTier(96,0,34,1798707600,0)==-1 && UPNightTier(-1,17,34,1798707600,0)==-1);
+    CHECK([UPNightText(90,17,34,4.2,0) isEqualToString:@"$90　17分　4.2公里\n含加成$34\n每分鐘$5.2（今晚要5.5）\n差$4才接"]);
+    // 雙單／加單：卡片分鐘與自估取長的，再加拖延
+    CHECK(fabs(UPStackMinutes(3,9,NO,8)-20.6)<1e-9);    // 自估 12.6 較長
+    CHECK(fabs(UPStackMinutes(3,20,NO,8)-28)<1e-9);     // 卡片 20 較長
+    CHECK(fabs(UPStackMinutes(3,9,YES,8)-25.6)<1e-9);   // 跑腿再加 5
+    CHECK(UPStackTier(45,3,9,NO,8,250)==UPGrind && UPStackTier(90,3,9,NO,8,250)==UPNormalTier);
+    CHECK(UPStackTier(45,1,0,NO,0,250)==UPNormalTier && UPStackTier(-1,1,0,NO,0,250)==-1 && UPStackTier(45,-1,0,NO,0,250)==-1);
+    CHECK([UPStackText(45,9,3,NO,8,250,UPTypeAddon) rangeOfString:@"多花約21分（含拖延8分）\n時薪131，不到250\n差$41才接"].location!=NSNotFound);
+    CHECK([UPStackText(120,20,3,NO,8,250,UPTypeDouble) rangeOfString:@"約28分（含拖延8分）\n時薪257"].location!=NSNotFound);
     CHECK(fabs(UPJudgeMinutes(4.7,0)-21.34)<1e-9 && fabs(UPJudgeMinutes(4.7,19)-18.68)<1e-9 && fabs(UPJudgeMinutes(4.7,40)-16.34)<1e-9);
     CHECK([UPSimpleText(50,19,4.7,250,UPGrind,UPTypeNormal,1798732800,YES) rangeOfString:@"差$28才接"].location!=NSNotFound);
     CHECK([UPSimpleText(50,40,4.7,280,UPGrind,UPTypeNormal,1798732800,NO) rangeOfString:@"$50　40分　4.7公里\n離肥單差$27\n每分鐘賺$3.1"].location==0);
@@ -210,7 +230,11 @@ int main(void){
     CHECK(!UPPickupSeen(@"AB",@"AB"));
     CHECK([UPTripLine(@"t",@"送達",UPModeUber,12.5) hasPrefix:@"t,送達,只跑Uber,"]);
     CHECK([[UPTripLine(@"t",@"送達",UPModeUber,12.5) componentsSeparatedByString:@","] count]==26);
-    CHECK([UPAppleURL([NSDictionary dictionaryWithObject:@"測試路1號" forKey:@"to"]) hasPrefix:@"maps://?daddr="]);
+    CHECK([UPAppleURL([NSDictionary dictionaryWithObject:@"shop" forKey:@"shop"]) hasPrefix:@"maps://?daddr=shop&"]);
+    // 0.5.1：導航去店家，不去客人家；沒店名就不給
+    NSDictionary *nr=[NSDictionary dictionaryWithObjectsAndKeys:@"shop",@"shop",@"home",@"to",nil];
+    CHECK([UPNavURL(nr) rangeOfString:@"destination=shop&"].location!=NSNotFound && [UPNavURL(nr) rangeOfString:@"home"].location==NSNotFound);
+    CHECK(UPNavURL([NSDictionary dictionaryWithObject:@"home" forKey:@"to"])==nil && UPAppleURL([NSDictionary dictionaryWithObject:@"home" forKey:@"to"])==nil);
     printf("%d checks, %d failed\n", total, fails);
     [pool drain];
     return fails!=0;

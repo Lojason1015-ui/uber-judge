@@ -156,6 +156,32 @@ double UPJudgeMinutes(double km, double sysMin){
     double base=6.0+2.2*km, given=sysMin>0 ? MAX(sysMin-base,0) : 0;
     return base+MAX(5.0-given,0);
 }
+BOOL UPClosed(NSString *to, double now){ // 台灣 12/31 08:00～1/1 04:00，水湳中央公園周邊
+    if(![to length] || now<1798675200 || now>=1798747200 || [to rangeOfString:@"西屯區"].location==NSNotFound) return NO;
+    for(NSString *r in @[@"中科路",@"凱旋",@"敦化路",@"大鵬路",@"經貿",@"啟航路",@"僑大八街"])
+        if([to rangeOfString:r].location!=NSNotFound) return YES;
+    return NO;
+}
+static const double kNightFrom=1798707600, kNightTo=1798732800; // 台灣 12/31 17:00～24:00
+static const double kNightNeed=330; // 早上行情約215＋加成120
+int UPNightTier(double amount, double cardMin, double bonus, double now, double idleSec){
+    if(now<kNightFrom || now>=kNightTo || amount<0 || cardMin<=0 || bonus<=0) return -1;
+    return amount*60.0/cardMin >= kNightNeed-UPDrop(idleSec)-1e-9 ? UPNormalTier : UPGrind;
+}
+NSString *UPNightText(double amount, double cardMin, double bonus, double km, double idleSec){
+    double need=kNightNeed-UPDrop(idleSec);
+    NSMutableString *s=[NSMutableString stringWithFormat:@"$%.0f　%.0f分　%.1f公里\n含加成$%.0f\n每分鐘$%.1f（今晚要%.1f）",
+        amount, cardMin, km, bonus, floor(amount/cardMin*10)/10, need/60];
+    if(amount*60.0/cardMin < need-1e-9) [s appendFormat:@"\n差$%.0f才接", ceil(need*cardMin/60-amount-1e-9)];
+    return s;
+}
+double UPStackMinutes(double km, double card, BOOL errand, double delay){
+    return MAX(card, 6.0+2.2*km+(errand?5.0:0))+delay;
+}
+int UPStackTier(double amount, double km, double card, BOOL errand, double delay, double need){
+    if(amount<0 || km<0) return -1;
+    return amount*60.0/UPStackMinutes(km,card,errand,delay) >= need-1e-9 ? UPNormalTier : UPGrind;
+}
 double UPDrop(double idleSec){ return MIN(MAX(floor(idleSec/60.0),0),20); }
 static double pausedIn(NSArray *rests, double a, double b){
     double s=0;
@@ -203,6 +229,14 @@ NSString *UPSimpleText(double amount, double minutes, double km, double fat, int
     [s appendFormat:@"\n每分鐘賺$%.1f　預估%@送完",amount/est,[f stringFromDate:[NSDate dateWithTimeIntervalSince1970:now+est*60]]];
     double trip, hour; UPFloor(now,&trip,&hour);
     if(type==UPTypeNormal && amount<trip-.05) [s appendFormat:@"\n⚠低於底線$%.0f",trip];
+    return s;
+}
+NSString *UPStackText(double amount, double card, double km, BOOL errand, double delay, double need, int type){
+    double t=UPStackMinutes(km,card,errand,delay), rate=amount*60.0/t;
+    int ok=UPStackTier(amount,km,card,errand,delay,need)==UPNormalTier;
+    NSMutableString *s=[NSMutableString stringWithFormat:@"%@ $%.0f　%.1f公里\n%@約%.0f分（含拖延%.0f分）\n時薪%.0f%@",
+        UPTypeName(type), amount, km, type==UPTypeAddon ? @"多花" : @"", t, delay, floor(rate), ok ? @"" : [NSString stringWithFormat:@"，不到%.0f",need]];
+    if(!ok) [s appendFormat:@"\n差$%.0f才接", ceil(need*t/60.0-amount-1e-9)];
     return s;
 }
 NSString *UPCardLine(NSString *time, double amount, double minutes, double km, int type, double fat, int tier){

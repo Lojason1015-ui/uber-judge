@@ -63,6 +63,12 @@ NSString *UPTripLine(NSString *time, NSString *event, int mode, double minutes);
 enum { UPGrind = 0, UPNormalTier = 1, UPFat = 2 };
 int UPTier(double amount, double km, double fat, double normal, double idleSec); // 讀不到回 -1
 NSString *UPTierName(int tier);
+BOOL UPClosed(NSString *to, double now); // 送餐地址在跨年管制區
+int UPNightTier(double amount, double cardMin, double bonus, double now, double idleSec); // 跨年夜；不適用回 -1
+NSString *UPNightText(double amount, double cardMin, double bonus, double km, double idleSec);
+double UPStackMinutes(double km, double card, BOOL errand, double delay); // 雙單／加單用時
+int UPStackTier(double amount, double km, double card, BOOL errand, double delay, double need); // 只分接(普通)/不接(功德)
+NSString *UPStackText(double amount, double card, double km, BOOL errand, double delay, double need, int type);
 double UPJudgeMinutes(double km, double sysMin); // 自估＋(5−系統多給)：打電話上樓找錢
 double UPDrop(double idleSec); // 等單每 1 分門檻降 1，最多 20
 // 接單起一小時倒數，暫停時間不算。trips=[{start,amt}]，rests=[[起,訖]]（訖 0＝還在休）。沒有進行中的時段回 NO
