@@ -318,3 +318,69 @@ double UPDotSize(BOOL big){ return big ? 38 : 30; }
 double UPDotAlpha(double v){ return v<=0 ? 0.5 : MIN(MAX(v,0.2),0.9); }
 
 double UPRowHeight(unsigned long count, double screenH){ return count ? MIN(38, floor((screenH-100)/count)) : 38; }
+
+// ---------- 薪水紀錄 ----------
+NSString *const UPPayHeader = @"日期,開始,送完,分鐘,基本,加成,平台該補,註";
+static NSString *UPTaipei(double t, NSString *fmt){ // 固定台灣時間，不看手機時區
+    NSDateFormatter *f=[[NSDateFormatter alloc] init];
+    [f setLocale:[[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"]];
+    [f setTimeZone:[NSTimeZone timeZoneForSecondsFromGMT:8*3600]];
+    [f setDateFormat:fmt];
+    return [f stringFromDate:[NSDate dateWithTimeIntervalSince1970:t]];
+}
+static double UPNum(NSDictionary *o, NSString *k){ return [[o objectForKey:k] doubleValue]; }
+static double UPCents(double v){ return floor(v*100+0.5+1e-7)/100; }
+// 0.9.3 以前的補記沒有記號，但分鐘是卡片上的整數；真的計時不會剛好整數
+static BOOL UPEstimated(NSDictionary *o){
+    if([o objectForKey:@"est"]) return [[o objectForKey:@"est"] boolValue];
+    double m=UPNum(o,@"min");
+    return ![o objectForKey:@"type"] && fabs(m-floor(m+0.5))<1e-6;
+}
+NSString *UPPayDay(double start){ return UPTaipei(start-5*3600,@"yyyy-MM-dd"); }
+double UPPayDue(NSDictionary *o){
+    double amt=UPNum(o,@"amt"), trip, hour;
+    if(amt<=0 || UPEstimated(o) || [[o objectForKey:@"type"] intValue]!=UPTypeNormal) return -1;
+    UPFloor(UPNum(o,@"start"),&trip,&hour);
+    return UPCents(MAX(MAX(trip, UPCents(floor(UPNum(o,@"min")+0.5)*hour/60))-amt, 0));
+}
+NSString *UPPayRow(NSDictionary *o){
+    double amt=UPNum(o,@"amt"), due=UPPayDue(o);
+    int type=[[o objectForKey:@"type"] intValue];
+    NSMutableArray *note=[NSMutableArray array];
+    if(amt<=0) [note addObject:@"缺金額"];
+    if(UPEstimated(o)) [note addObject:@"補記（預估分鐘）"];
+    if(type!=UPTypeNormal) [note addObject:UPTypeName(type)];
+    if(![o objectForKey:@"bonus"]) [note addObject:@"沒記到加成和單型"];
+    return [[NSArray arrayWithObjects:UPPayDay(UPNum(o,@"start")), UPTaipei(UPNum(o,@"start"),@"HH:mm"), UPTaipei(UPNum(o,@"end"),@"HH:mm"),
+        [NSString stringWithFormat:@"%.0f",floor(UPNum(o,@"min")+0.5)],
+        amt>0 ? [NSString stringWithFormat:@"%.12g",amt] : @"?",
+        [o objectForKey:@"bonus"] ? [NSString stringWithFormat:@"%.12g",UPNum(o,@"bonus")] : @"?",
+        due<0 ? @"無法算" : [NSString stringWithFormat:@"%.2f",due],
+        [note componentsJoinedByString:@"、"], nil] componentsJoinedByString:@","];
+}
+NSString *UPPayDayLine(NSArray *orders, NSString *day){
+    int n=0, bad=0, nob=0; double base=0, bonus=0, due=0;
+    for(NSDictionary *o in orders){
+        if(![UPPayDay(UPNum(o,@"start")) isEqualToString:day]) continue;
+        double d=UPPayDue(o);
+        n++; base+=MAX(UPNum(o,@"amt"),0); bonus+=UPNum(o,@"bonus");
+        if(d<0) bad++; else due+=d;
+        if(![o objectForKey:@"bonus"]) nob++;
+    }
+    if(!n) return [day stringByAppendingString:@"：0單"];
+    NSMutableString *s=[NSMutableString stringWithFormat:@"%@：%d單，基本$%.12g，加成$%.12g，平台該補$%.2f",day,n,base,bonus,due];
+    if(bad) [s appendFormat:@"，%d單無法算",bad];
+    if(nob) [s appendFormat:@"，%d單沒記到加成",nob];
+    return s;
+}
+NSString *UPPayText(NSArray *orders, NSString *version){
+    NSMutableString *s=[NSMutableString stringWithFormat:@"Uber薪水 %@\n%@\n",version,UPPayHeader];
+    NSMutableArray *days=[NSMutableArray array];
+    for(NSDictionary *o in [orders sortedArrayUsingFunction:byStart context:NULL]){
+        NSString *d=UPPayDay(UPNum(o,@"start"));
+        if(![days containsObject:d]) [days addObject:d];
+        [s appendFormat:@"%@\n",UPPayRow(o)];
+    }
+    for(NSString *d in days) [s appendFormat:@"%@\n",UPPayDayLine(orders,d)];
+    return s;
+}

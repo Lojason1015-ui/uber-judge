@@ -91,3 +91,12 @@ BOOL UPShotTaken(NSArray *trips, double ts); // 看到派單後 10 分內有開�
 double UPDotSize(BOOL big);   // 淡黑點直徑：小 30、中 38
 double UPDotAlpha(double v);  // 0.2～0.9，沒設過 0.5
 double UPRowHeight(unsigned long count, double screenH); // 選單列高，太多項就縮
+
+// ---------- 薪水紀錄 ----------
+// 一單：start,end（秒）、min（接單到送完實際分鐘）、amt（基本金額）、bonus（沒這欄＝沒記到）、type（單型）、est（補記：分鐘是卡片預估）
+extern NSString *const UPPayHeader;
+NSString *UPPayDay(double start);                       // 台灣日期，凌晨 5 點前算前一天
+double UPPayDue(NSDictionary *o);                       // 平台該補；算不出回 -1。分鐘滿 30 秒進 1 分
+NSString *UPPayRow(NSDictionary *o);                    // 一行，沒有店名地址
+NSString *UPPayDayLine(NSArray *orders, NSString *day); // 一天合計
+NSString *UPPayText(NSArray *orders, NSString *version); // 複製給 AI 的全文

@@ -295,6 +295,35 @@ int main(void){
     // 選單太長要縮列高，「取消」不能掉到螢幕外
     CHECK(UPRowHeight(8,736)==38 && UPRowHeight(0,736)==38);
     CHECK(UPRowHeight(20,667)*20<=667-100 && UPRowHeight(20,667)>=24);
+    { // 薪水紀錄
+        double d=1798736400; // 台灣 2027-01-01 01:00
+        #define PAY(st,a,m,...) [NSDictionary dictionaryWithObjectsAndKeys:@(st),@"start",@(a),@"amt",@(m),@"min",@((st)+(m)*60.0),@"end",__VA_ARGS__,nil]
+        NSDictionary *o=PAY(d+36000,100.0,30.2,@20.0,@"bonus",@0,@"type");
+        CHECK(fabs(UPPayDue(o)-28.13)<0.001);                                            // 30 分×256.25/60=128.13
+        CHECK(fabs(UPPayDue(PAY(d+36000,100.0,30.5,@0,@"type"))-32.40)<0.001);           // 滿 30 秒進位成 31 分
+        CHECK(fabs(UPPayDue(PAY(d+36000,45.0,5.1,@0,@"type"))-3)<0.001);                 // 每趟 48
+        CHECK(fabs(UPPayDue(PAY(1798732799.0,45.0,5.1,@0,@"type")))<0.001);              // 2026 是 45
+        CHECK(UPPayDue(PAY(d+36000,200.0,20.3,@0,@"type"))==0);                          // 給夠了＝0
+        CHECK(UPPayDue(PAY(d+36000,100.0,30.2,@1,@"est"))<0);                          // 補記：分鐘是預估
+        CHECK(UPPayDue(PAY(d+36000,100.0,30.2,@1,@"type"))<0 && UPPayDue(PAY(d+36000,100.0,30.2,@2,@"type"))<0); // 加單、雙單
+        CHECK(UPPayDue(PAY(d+36000,0.0,30.2,@0,@"type"))<0);                             // 沒金額
+        CHECK(UPPayDue(PAY(d+36000,100.0,30.0,@"x",@"old"))<0);                          // 舊版補記：沒記號、分鐘剛好整數
+        CHECK([UPPayDay(d) isEqualToString:@"2026-12-31"]);                              // 凌晨 5 點前算前一天
+        CHECK([UPPayDay(d+4*3600) isEqualToString:@"2027-01-01"]);
+        CHECK([UPPayRow(o) isEqualToString:@"2027-01-01,11:00,11:30,30,100,20,28.13,"]);
+        CHECK([UPPayRow(PAY(d+36000,100.0,30.2,@"x",@"old")) isEqualToString:@"2027-01-01,11:00,11:30,30,100,?,28.13,沒記到加成和單型"]);
+        CHECK([UPPayRow(PAY(d+36000,100.0,30.0,@1,@"est",@0,@"bonus")) isEqualToString:@"2027-01-01,11:00,11:30,30,100,0,無法算,補記（預估分鐘）"]);
+        CHECK([UPPayRow(PAY(d+36000,0.0,30.2,@0,@"bonus",@0,@"type")) isEqualToString:@"2027-01-01,11:00,11:30,30,?,0,無法算,缺金額"]);
+        CHECK([UPPayRow(PAY(d+36000,60.0,30.2,@0,@"bonus",@1,@"type")) isEqualToString:@"2027-01-01,11:00,11:30,30,60,0,無法算,加單"]);
+        CHECK([[UPPayHeader componentsSeparatedByString:@","] count]==[[UPPayRow(o) componentsSeparatedByString:@","] count]);
+        NSArray *all=[NSArray arrayWithObjects:PAY(d+40000,60.0,20.2,@0,@"bonus",@1,@"type"),o,PAY(d,50.0,5.2,@5.0,@"bonus",@0,@"type"),nil];
+        NSString *t=UPPayText(all,@"0.9.4");
+        CHECK([t hasPrefix:@"Uber薪水 0.9.4\n日期,"]);
+        CHECK([t rangeOfString:@"2026-12-31：1單，基本$50，加成$5，平台該補$0.00\n"].location!=NSNotFound);
+        CHECK([t rangeOfString:@"2027-01-01：2單，基本$160，加成$20，平台該補$28.13，1單無法算\n"].location!=NSNotFound);
+        CHECK([t rangeOfString:@"2026-12-31,01:00"].location < [t rangeOfString:@"2027-01-01,11:00"].location); // 依時間排
+        CHECK([UPPayDayLine(all,@"2027-01-02") isEqualToString:@"2027-01-02：0單"]);
+    }
     printf("%d checks, %d failed\n", total, fails);
     [pool drain];
     return fails!=0;

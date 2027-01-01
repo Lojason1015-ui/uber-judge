@@ -66,6 +66,20 @@ static NSString *stamp(void){
     return [f stringFromDate:NSDate.date];
 }
 static NSString *logPath(void){ return [kDir stringByAppendingPathComponent:@"log-v028-3.csv"]; }
+static NSString *payPath(void){ return [kDir stringByAppendingPathComponent:@"pay.csv"]; } // 薪水紀錄：不自動刪
+static BOOL payAppend(NSArray *orders){
+    [NSFileManager.defaultManager createDirectoryAtPath:kDir withIntermediateDirectories:YES attributes:nil error:NULL];
+    if (![NSFileManager.defaultManager fileExistsAtPath:payPath()] &&
+        ![[UPPayHeader stringByAppendingString:@"\n"] writeToFile:payPath() atomically:YES encoding:NSUTF8StringEncoding error:NULL]) return NO;
+    NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:payPath()];
+    if (!h) return NO;
+    [h seekToEndOfFile];
+    BOOL ok = YES;
+    for (NSDictionary *o in orders)
+        ok = [h writeData:[[UPPayRow(o) stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding] error:NULL] && ok;
+    [h closeFile];
+    return ok;
+}
 static BOOL logAppend(NSString *line){
     NSFileManager *fm = NSFileManager.defaultManager;
     [fm createDirectoryAtPath:kDir withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -206,6 +220,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.trips = [NSMutableArray arrayWithContentsOfFile:[kDir stringByAppendingPathComponent:@"trips.plist"]] ?: [NSMutableArray array];
     self.since = NSDate.date;
     self.done = [NSMutableArray arrayWithContentsOfFile:[kDir stringByAppendingPathComponent:@"done.plist"]] ?: [NSMutableArray array];
+    if (self.done.count && ![NSFileManager.defaultManager fileExistsAtPath:payPath()]) payAppend(self.done); // 升級：先把還在的 7 天抄進薪水紀錄
     self.rests = [NSMutableArray array];
     NSDictionary *clk = [NSDictionary dictionaryWithContentsOfFile:[kDir stringByAppendingPathComponent:@"clock.plist"]];
     for (NSArray *r in clk[@"rests"]) [self.rests addObject:r];
@@ -273,6 +288,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
         [titles addObject:[NSString stringWithFormat:@"送達 %@ %.0f分", tr[@"shop"] ?: hm([tr[@"start"] doubleValue]), floor((now - [tr[@"start"] doubleValue]) / 60)]];
         [acts addObject:^{ [self endTrip:tr done:YES]; }];
     }
+    [titles addObject:@"複製今日薪水"]; [acts addObject:^{ [self copyPay]; }];
     [titles addObject:@"看派單原圖"]; [acts addObject:^{ [self showShots:0]; }];
     [titles addObject:@"開始計時"]; [acts addObject:^{ [self chooseStart]; }];
     if (self.resting) { [titles addObject:@"上線"]; [acts addObject:^{ [self resume]; }]; }
@@ -352,13 +368,15 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [NSFileManager.defaultManager createDirectoryAtPath:kDir withIntermediateDirectories:YES attributes:nil error:NULL];
     [self.trips writeToFile:[kDir stringByAppendingPathComponent:@"trips.plist"] atomically:YES];
 }
-- (void)startAt:(double)start shop:(NSString *)shop amt:(double)amt min:(double)min how:(NSString *)how {
+- (void)startAt:(double)start shop:(NSString *)shop amt:(double)amt min:(double)min card:(NSDictionary *)card how:(NSString *)how {
     if (self.resting) [self resume];
     [self goOnline];
     NSMutableDictionary *tr = [NSMutableDictionary dictionaryWithObject:@(start) forKey:@"start"];
     if (shop.length) tr[@"shop"] = shop;
     if (amt > 0) tr[@"amt"] = @(amt);
     if (min > 0) tr[@"min"] = @(min);
+    if (card[@"bonus"]) tr[@"bonus"] = card[@"bonus"];
+    tr[@"type"] = card[@"type"] ?: @0;
     [self.trips addObject:tr];
     [self saveTrips];
     logAppend(UPTripLine(stamp(), @"開始", UPModeUber, (nowEpoch() - start) / 60));
@@ -369,14 +387,20 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 }
 - (void)endTrip:(NSDictionary *)tr done:(BOOL)done {
     double m = (nowEpoch() - [tr[@"start"] doubleValue]) / 60;
-    if (done) [self.done addObject:@{@"start": tr[@"start"], @"amt": tr[@"amt"] ?: @0, @"min": @(m), @"end": @(nowEpoch())}];
+    BOOL kept = YES;
+    if (done) {
+        NSMutableDictionary *o = [NSMutableDictionary dictionaryWithDictionary:@{@"start": tr[@"start"], @"amt": tr[@"amt"] ?: @0, @"min": @(m), @"end": @(nowEpoch()), @"est": @NO, @"type": tr[@"type"] ?: @0}];
+        if (tr[@"bonus"]) o[@"bonus"] = tr[@"bonus"];
+        [self.done addObject:o];
+        kept = payAppend(@[o]);
+    }
     while (self.done.count && [self.done.firstObject[@"start"] doubleValue] < nowEpoch() - 7 * 86400) [self.done removeObjectAtIndex:0];
     [self.trips removeObject:tr];
     [self saveTrips]; [self saveClock];
     logAppend(UPTripLine(stamp(), done ? @"送達" : @"取消", UPModeUber, m));
     self.since = NSDate.date;
     [self tick];
-    [self say:done ? [NSString stringWithFormat:@"送達 %@\n用了 %.0f 分\n%@", tr[@"shop"] ?: @"", floor(m), [self hourLine] ?: @""] : @"已取消計時"];
+    [self say:done ? [NSString stringWithFormat:@"送達 %@\n用了 %.0f 分\n%@", tr[@"shop"] ?: @"", floor(m), kept ? [self hourLine] ?: @"" : @"薪水紀錄沒寫進去"] : @"已取消計時"];
 }
 - (NSDictionary *)cardNear:(double)t {
     for (NSDictionary *c in self.cards.reverseObjectEnumerator)
@@ -394,8 +418,8 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     }
     [titles addObject:@"用最新截圖的時間"]; [titles addObject:@"返回"];
     [self list:titles pick:^(NSUInteger i){
-        if (i == 0) { NSDictionary *c = [self cardNear:nowEpoch()]; [self startAt:nowEpoch() shop:c[@"shop"] amt:[c[@"amt"] doubleValue] min:[c[@"min"] doubleValue] how:@""]; }
-        else if (i <= picked.count) { NSDictionary *c = picked[i - 1]; [self startAt:[c[@"at"] doubleValue] shop:c[@"shop"] amt:[c[@"amt"] doubleValue] min:[c[@"min"] doubleValue] how:@"存底："]; }
+        if (i == 0) { NSDictionary *c = [self cardNear:nowEpoch()]; [self startAt:nowEpoch() shop:c[@"shop"] amt:[c[@"amt"] doubleValue] min:[c[@"min"] doubleValue] card:c how:@""]; }
+        else if (i <= picked.count) { NSDictionary *c = picked[i - 1]; [self startAt:[c[@"at"] doubleValue] shop:c[@"shop"] amt:[c[@"amt"] doubleValue] min:[c[@"min"] doubleValue] card:c how:@"存底："]; }
         else if (i == picked.count + 1) [self fromScreenshot];
     }];
 }
@@ -413,7 +437,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     double ts = a.creationDate.timeIntervalSince1970;
     if (!a || nowEpoch() - ts > 3 * 3600) { [self say:@"找不到 3 小時內的截圖"]; return; }
     NSDictionary *c = [self cardNear:ts];
-    [self startAt:ts shop:c[@"shop"] amt:[c[@"amt"] doubleValue] min:[c[@"min"] doubleValue] how:@"截圖："];
+    [self startAt:ts shop:c[@"shop"] amt:[c[@"amt"] doubleValue] min:[c[@"min"] doubleValue] card:c how:@"截圖："];
 }
 // ---------- 前景與接單偵測 ----------
 // 浮框只在 Uber 前景（且沒鎖屏）顯示；計時看的是開始時間，藏起來照算
@@ -536,21 +560,36 @@ static void saveShot(UIImage *img, UPCard c){ // 背景執行緒呼叫
     }
     [self.button.superview addSubview:v];
 }
+- (NSDictionary *)shotCard:(double)ts amt:(double)amt { // 原圖檔名沒有加成和單型，找同一張派單的存底
+    for (NSDictionary *c in self.cards.reverseObjectEnumerator)
+        if (!c[@"gone"] && fabs([c[@"at"] doubleValue] - ts) < 60 && fabs([c[@"amt"] doubleValue] - amt) < 1) return c;
+    return nil;
+}
+- (void)copyPay { // 近 7 天全複製：昨天忘了貼也補得到
+    if (!self.done.count) { [self say:@"還沒有送完的單"]; return; }
+    UIPasteboard.generalPasteboard.string = UPPayText(self.done, @"0.9.4");
+    NSString *line = UPPayDayLine(self.done, UPPayDay(nowEpoch()));
+    [self say:[@"薪水已複製，貼給 AI\n" stringByAppendingString:[line stringByReplacingOccurrencesOfString:@"，" withString:@"\n"]]];
+}
 - (void)addFromShot:(double)ts amt:(double)amt min:(double)min done:(BOOL)done {
     if (UPNear([self.done arrayByAddingObjectsFromArray:self.trips], ts, amt)) { [self say:@"這單已經記過了"]; return; }
     double age = nowEpoch() - ts;
     if (!done) {
         if (age > 3 * 3600) { [self say:@"超過 3 小時，只能用補記"]; return; }
-        [self startAt:ts shop:nil amt:amt min:min how:@"原圖："];
+        [self startAt:ts shop:nil amt:amt min:min card:[self shotCard:ts amt:amt] how:@"原圖："];
         return;
     }
     if (age > 86400) { [self say:@"超過一天，不補記"]; return; }
-    [self.done addObject:@{@"start": @(ts), @"amt": @(amt), @"min": @(min), @"end": @(ts + min * 60)}];
+    NSDictionary *c = [self shotCard:ts amt:amt];
+    NSMutableDictionary *o = [NSMutableDictionary dictionaryWithDictionary:@{@"start": @(ts), @"amt": @(amt), @"min": @(min), @"end": @(ts + min * 60), @"est": @YES, @"type": c[@"type"] ?: @0}];
+    if (c[@"bonus"]) o[@"bonus"] = c[@"bonus"];
+    [self.done addObject:o];
+    BOOL kept = payAppend(@[o]);
     [self touchShift];
     if (ts < self.shift) self.shift = ts;
     [self saveClock]; [self saveTrips]; [self tick];
     logAppend(UPTripLine(stamp(), @"補記", UPModeUber, min));
-    [self say:[NSString stringWithFormat:@"已補記 %@ 那單\n$%.0f", hm(ts), amt]];
+    [self say:[NSString stringWithFormat:@"已補記 %@ 那單\n$%.0f%@", hm(ts), amt, kept ? @"" : @"\n薪水紀錄沒寫進去"]];
 }
 - (void)scan { // 在 Uber 畫面定時讀一次：有新派單就跳判讀；沒卡片再看是不是接單了。文字只在記憶體
     if (self.menu || self.settings || self.viewer.superview || self.resting) return;
@@ -614,7 +653,7 @@ static void saveShot(UIImage *img, UPCard c){ // 背景執行緒呼叫
                 NSDictionary *p = self.pending; // 剛看過的單：畫面出現店名兩次＝接了
                 if (![p[@"shop"] length] || nowEpoch() - [p[@"at"] doubleValue] > 180) return;
                 self.hits = UPPickupSeen(text, p[@"shop"]) ? self.hits + 1 : 0;
-                if (self.hits >= 2) [self startAt:[p[@"at"] doubleValue] shop:p[@"shop"] amt:[p[@"amt"] doubleValue] min:[p[@"min"] doubleValue] how:@"自動："];
+                if (self.hits >= 2) [self startAt:[p[@"at"] doubleValue] shop:p[@"shop"] amt:[p[@"amt"] doubleValue] min:[p[@"min"] doubleValue] card:p how:@"自動："];
             });
         });
     });
@@ -906,7 +945,7 @@ static void saveShot(UIImage *img, UPCard c){ // 背景執行緒呼叫
     [self expire];
     if (tier == UPFat) AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);
     self.route = route;
-    NSMutableDictionary *snap = [NSMutableDictionary dictionaryWithDictionary:@{@"at": @(nowEpoch()), @"amt": @(base), @"min": @(c.minutes), @"km": @(c.km)}];
+    NSMutableDictionary *snap = [NSMutableDictionary dictionaryWithDictionary:@{@"at": @(nowEpoch()), @"amt": @(base), @"min": @(c.minutes), @"km": @(c.km), @"bonus": @(MAX(c.bonus, 0)), @"type": @(UPType(c.addon, c.dbl))}];
     if ([route[@"shop"] length]) snap[@"shop"] = route[@"shop"];
     [self.cards addObject:snap]; // 存底：按漏了可以從這裡回推開始時間
     while (self.cards.count > 60) [self.cards removeObjectAtIndex:0];
