@@ -266,6 +266,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
         [titles addObject:[NSString stringWithFormat:@"送達 %@ %.0f分", tr[@"shop"] ?: hm([tr[@"start"] doubleValue]), floor((now - [tr[@"start"] doubleValue]) / 60)]];
         [acts addObject:^{ [self endTrip:tr done:YES]; }];
     }
+    [titles addObject:@"看派單原圖"]; [acts addObject:^{ [self showShots:0]; }];
     [titles addObject:@"開始計時"]; [acts addObject:^{ [self chooseStart]; }];
     if (self.resting) { [titles addObject:@"上線"]; [acts addObject:^{ [self resume]; }]; }
     else { [titles addObject:@"暫停休息"]; [acts addObject:^{ [self pause]; }]; }
@@ -429,6 +430,62 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     // 新派單每秒找一次；接單偵測、收框照舊 3 秒一次。上一輪還沒讀完就等下一秒
     if (!away && !self.peeking && !self.manualOnly && !self.closed) { if (slow) self.slowDue = YES; [self scan]; }
 }
+// ---------- 派單原圖：一看到就存，留 7 天，事後對單用 ----------
+static NSString *shotDir(void){ return [kDir stringByAppendingPathComponent:@"shots"]; }
+static void saveShot(UIImage *img, UPCard c){ // 背景執行緒呼叫
+    if (!img) return;
+    static NSString *lastSig; static double lastAt;
+    NSString *sig = UPCardKey(c);
+    @synchronized (shotDir()) {
+        if ([sig isEqualToString:lastSig] && nowEpoch() - lastAt < 60) return; // 同一張不重複存
+        NSDateFormatter *f = [NSDateFormatter new];
+        f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"]; f.dateFormat = @"MMdd-HHmmss";
+        NSFileManager *fm = NSFileManager.defaultManager;
+        [fm createDirectoryAtPath:shotDir() withIntermediateDirectories:YES attributes:nil error:NULL];
+        NSData *d = UIImageJPEGRepresentation(img, 0.6);
+        if (![d writeToFile:[shotDir() stringByAppendingPathComponent:UPShotName([f stringFromDate:NSDate.date], c.amount, c.km, c.minutes)] atomically:YES]) return;
+        lastSig = sig; lastAt = nowEpoch();
+        for (NSString *n in [fm contentsOfDirectoryAtPath:shotDir() error:NULL]) {
+            NSString *p = [shotDir() stringByAppendingPathComponent:n];
+            NSDate *m = [fm attributesOfItemAtPath:p error:NULL].fileModificationDate;
+            if (m && -m.timeIntervalSinceNow > 7 * 86400) [fm removeItemAtPath:p error:NULL];
+        }
+    }
+}
+- (void)showShots:(NSUInteger)from { // 新的在前，一頁 8 張
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSArray *all = [[fm contentsOfDirectoryAtPath:shotDir() error:NULL] ?: @[] sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b){
+        NSDate *da = [fm attributesOfItemAtPath:[shotDir() stringByAppendingPathComponent:a] error:NULL].fileModificationDate;
+        NSDate *db = [fm attributesOfItemAtPath:[shotDir() stringByAppendingPathComponent:b] error:NULL].fileModificationDate;
+        return [db compare:da]; }];
+    if (!all.count) { [self say:@"還沒有存到派單圖"]; return; }
+    NSMutableArray *titles = [NSMutableArray array], *files = [NSMutableArray array];
+    for (NSUInteger i = from; i < all.count && files.count < 8; i++) {
+        NSString *label = UPShotLabel(all[i]);
+        if (label) { [titles addObject:label]; [files addObject:all[i]]; }
+    }
+    if (from + 8 < all.count) [titles addObject:@"更早的"];
+    [titles addObject:@"取消"];
+    [self list:titles pick:^(NSUInteger i){
+        if (i < files.count) [self viewShot:[shotDir() stringByAppendingPathComponent:files[i]]];
+        else if (from + 8 < all.count && i == files.count) [self showShots:from + 8];
+    }];
+}
+- (void)viewShot:(NSString *)path { // 全螢幕看原圖，點一下關
+    UIImage *img = [UIImage imageWithContentsOfFile:path];
+    if (!img) return;
+    UIButton *v = [UIButton buttonWithType:UIButtonTypeCustom];
+    v.frame = UIScreen.mainScreen.bounds;
+    v.backgroundColor = UIColor.blackColor;
+    [v setImage:img forState:UIControlStateNormal];
+    v.imageView.contentMode = UIViewContentModeScaleAspectFit;
+    v.contentHorizontalAlignment = UIControlContentHorizontalAlignmentFill;
+    v.contentVerticalAlignment = UIControlContentVerticalAlignmentFill;
+    v.tag = 88;
+    __weak UIButton *weakV = v;
+    [v addAction:[UIAction actionWithHandler:^(UIAction *a){ [weakV removeFromSuperview]; }] forControlEvents:UIControlEventTouchUpInside];
+    [self.button.superview addSubview:v];
+}
 - (void)scan { // 在 Uber 畫面定時讀一次：有新派單就跳判讀；沒卡片再看是不是接單了。文字只在記憶體
     if (self.menu || self.settings || self.resting) return;
     UPShot f = (UPShot)dlsym(RTLD_DEFAULT, "_UICreateScreenUIImage");
@@ -465,6 +522,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
             @autoreleasepool {
                 text = readText(part);
                 if (text) { card = UPParse(text); route = card.isCard ? UPRouteInfo(text) : nil; }
+                if (UPWorthSaving(text, card.isCard)) saveShot(shot, card); // 判之前先留圖，閃一下就沒的也有
             }
             dispatch_async(dispatch_get_main_queue(), ^{
                 self.peeking = NO;
@@ -801,6 +859,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
                     if (s) [text appendFormat:@"%@\n", s];
                 }
                 if (ok) { card = UPParse(text); route = card.isCard ? UPRouteInfo(text) : nil; }
+                saveShot(shot, card); // 手動判讀也留圖
             }
             dispatch_async(dispatch_get_main_queue(), ^{
                 self.busy = NO;

@@ -189,6 +189,14 @@ int main(void){
     CHECK(UPTier(50,4.7,280,250,0)==UPGrind);
     CHECK(UPTier(74,4.7,280,250,0)==UPNormalTier && UPTier(74,4.7,280,250,900)==UPNormalTier);
     CHECK(UPDrop(30)==0 && UPDrop(600)==0 && UPDrop(9999)==0); // 0.7.0：等單不降門檻
+    // 0.8.0 派單原圖：檔名帶時間金額公里分鐘，事後對得上
+    { NSString *n=UPShotName(@"0101-130512",85,4.2,17);
+      CHECK([n isEqualToString:@"0101-130512_85_4.2_17.jpg"]);
+      CHECK([UPShotLabel(n) isEqualToString:@"13:05 $85 4.2公里 17分"]);
+      CHECK([UPShotLabel(UPShotName(@"0101-130512",-1,-1,-1)) isEqualToString:@"13:05（數字沒讀全）"]);
+      CHECK(UPShotLabel(@"x.jpg")==nil);
+      CHECK(UPWorthSaving(@"隨便",YES) && UPWorthSaving(@"4.2 公里\n接受",NO) && UPWorthSaving(@"配對\n3公里",NO));
+      CHECK(!UPWorthSaving(@"您處於離線狀態",NO) && !UPWorthSaving(nil,NO)); }
     CHECK(UPScale(0)==1.0 && UPScale(1)==1.25 && UPScale(2)==1.5 && UPScale(9)==1.25 && UPScale(-1)==1.25);
     CHECK(UPLeft(1000,17,1000)==17 && UPLeft(1000,17,1061)==16 && UPLeft(1000,17,2020)==0 && UPLeft(1000,17,2200)==-3);
     {

@@ -71,6 +71,9 @@ int UPStackTier(double amount, double km, double card, BOOL errand, double delay
 NSString *UPStackText(double amount, double card, double km, BOOL errand, double delay, double need, int type);
 double UPJudgeMinutes(double km, double sysMin); // 自估＋(5−系統多給)：打電話上樓找錢
 double UPDrop(double idleSec); // 固定 0：等單不降門檻
+NSString *UPShotName(NSString *stamp, double amount, double km, double minutes); // stamp：MMdd-HHmmss
+NSString *UPShotLabel(NSString *name);            // 清單上顯示的字；不是派單圖回 nil
+BOOL UPWorthSaving(NSString *text, BOOL isCard);  // 寧可多存：像派單的畫面就留
 double UPScale(int level);                       // 字體倍率：0 標準、1 大（預設）、2 特大
 int UPLeft(double start, double cardMin, double now); // 離卡片預估完成時間幾分；負的＝超時
 // 接單起一小時倒數，暫停時間不算。trips=[{start,amt}]，rests=[[起,訖]]（訖 0＝還在休）。沒有進行中的時段回 NO

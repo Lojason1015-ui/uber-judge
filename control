@@ -1,6 +1,6 @@
 Package: com.pandajudge.ubertest
 Name: UberJudgeTest
-Version: 0.7.1
+Version: 0.8.0
 Architecture: iphoneos-arm
 Description: Uber 接單卡判單測試（只顯示，不接單）
 Maintainer: PandaJudge
