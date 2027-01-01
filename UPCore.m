@@ -313,3 +313,6 @@ BOOL UPShotTaken(NSArray *trips, double ts){
     for(NSDictionary *t in trips){ double s=[[t objectForKey:@"start"] doubleValue]; if(s>=ts-60 && s<=ts+600) return YES; }
     return NO;
 }
+
+double UPDotSize(BOOL big){ return big ? 38 : 30; }
+double UPDotAlpha(double v){ return v<=0 ? 0.5 : MIN(MAX(v,0.2),0.9); }

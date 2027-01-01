@@ -289,6 +289,9 @@ int main(void){
       CHECK(UPNear(l,1100,85) && !UPNear(l,1300,85) && !UPNear(l,1100,60) && !UPNear(nil,1,1)); }
     { NSArray *l=[NSArray arrayWithObject:[NSDictionary dictionaryWithObject:@1000 forKey:@"start"]];
       CHECK(UPShotTaken(l,1000) && UPShotTaken(l,500) && !UPShotTaken(l,300) && !UPShotTaken(l,1100) && !UPShotTaken(nil,1)); }
+    // 浮標設定跟熊貓同一套：小30／中38，透明度 0.2～0.9，預設 0.5
+    CHECK(UPDotSize(NO)==30 && UPDotSize(YES)==38);
+    CHECK(UPDotAlpha(0)==0.5 && UPDotAlpha(0.05)==0.2 && UPDotAlpha(2)==0.9 && UPDotAlpha(0.7)==0.7);
     printf("%d checks, %d failed\n", total, fails);
     [pool drain];
     return fails!=0;

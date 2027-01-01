@@ -88,3 +88,5 @@ double UPShiftStart(double shift, double last, double now); // 超過 3 小時�
 NSString *UPPaceLine(NSArray *orders, NSArray *offers, NSArray *rests, double shift, double now, double fat, double normal); // orders=@{ts,amt,min}；不足 20 分回 nil
 BOOL UPNear(NSArray *trips, double ts, double amt); // 3 分鐘內同金額＝記過了
 BOOL UPShotTaken(NSArray *trips, double ts); // 看到派單後 10 分內有開始計時＝有接
+double UPDotSize(BOOL big);   // 淡黑點直徑：小 30、中 38
+double UPDotAlpha(double v);  // 0.2～0.9，沒設過 0.5

@@ -108,6 +108,9 @@ static NSString *uiPath(void){ return [kDir stringByAppendingPathComponent:@"ui.
 @property(nonatomic) double since30;                  // 這次浮框從何時開始出現
 @property(nonatomic) int font;                          // 字體大小 0/1/2
 @property(nonatomic) double shift, seen;                  // 這一班從何時起、最後一次派單
+@property(nonatomic) BOOL dotBig;
+@property(nonatomic) double dotAlpha;
+@property(nonatomic, strong) UIView *preview;
 @property(nonatomic) BOOL dot;                          // 平常只剩淡黑點
 @property(nonatomic) int hits, beats;
 @property(nonatomic) BOOL onTrip;                          // 畫面是取餐／外送中：不算等單
@@ -179,6 +182,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [root addSubview:self.tab];
     NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile:uiPath()];
     self.mini = [saved[@"mini"] boolValue];
+    self.dotBig = [saved[@"dotBig"] boolValue]; self.dotAlpha = UPDotAlpha([saved[@"dotAlpha"] doubleValue]);
     self.font = saved[@"font"] ? [saved[@"font"] intValue] : 1;
     self.closed = [saved[@"closed"] boolValue];
     self.manualOnly = [saved[@"manual"] boolValue];
@@ -216,13 +220,13 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 }
 - (void)save {
     [NSFileManager.defaultManager createDirectoryAtPath:kDir withIntermediateDirectories:YES attributes:nil error:NULL];
-    [@{@"mini": @(self.mini), @"font": @(self.font), @"closed": @(self.closed), @"fat": @(gFat), @"normal": @(gNormal), @"manual": @(self.manualOnly), @"boxY": @(self.boxY), @"delay": @(gDelay)}
+    [@{@"dotBig": @(self.dotBig), @"dotAlpha": @(self.dotAlpha), @"mini": @(self.mini), @"font": @(self.font), @"closed": @(self.closed), @"fat": @(gFat), @"normal": @(gNormal), @"manual": @(self.manualOnly), @"boxY": @(self.boxY), @"delay": @(gDelay)}
         writeToFile:uiPath() atomically:YES];
 }
 - (void)apply { // 依兩個開關更新外觀
     CGPoint at = self.button.center;
     CGFloat k = UPScale(self.font);
-    CGFloat d = self.dot ? 44 : (self.mini ? 36 : 60) * k; // 黑點：看起來 15，觸控範圍 44
+    CGFloat d = self.dot ? 44 : (self.mini ? 36 : 60) * k; // 黑點：觸控範圍 44
     self.button.titleLabel.font = [UIFont boldSystemFontOfSize:14 * k];
     self.names.font = [UIFont boldSystemFontOfSize:11 * k];
     self.box.titleLabel.font = [UIFont boldSystemFontOfSize:15 * k];
@@ -278,6 +282,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [titles addObject:self.mini ? @"浮標放大" : @"浮標縮小"]; [acts addObject:^{ [self toggleMini]; }]; // 原本是雙擊
     [titles addObject:[NSString stringWithFormat:@"字體：%@（點一下換）", @[@"標準", @"大", @"特大"][MIN(MAX(self.font, 0), 2)]]];
     [acts addObject:^{ self.font = (self.font + 1) % 3; [self save]; [self apply]; [self say:[NSString stringWithFormat:@"字體：%@", @[@"標準", @"大", @"特大"][self.font]]]; }];
+    [titles addObject:@"浮標設定"]; [acts addObject:^{ [self openLook]; }];
     [titles addObject:@"設定"]; [acts addObject:^{ [self openSettings]; }];
     [titles addObject:@"關閉浮標"]; [acts addObject:^{ [self closeFloat]; }];
     [titles addObject:@"🔄 重啟 SpringBoard"]; [acts addObject:^{ [self confirm:@"確定重啟 SpringBoard" then:^{ exit(0); }]; }]; // launchd 會自動拉起來
@@ -661,6 +666,41 @@ static void saveShot(UIImage *img, UPCard c){ // 背景執行緒呼叫
     [self.button.superview addSubview:self.settings];
     [self refreshSettings];
 }
+// 浮標設定：跟熊貓同一套（小／中、透明度、完成）
+- (void)openLook {
+    [self closeMenu]; [self dismiss]; [self closeSettings];
+    CGRect s = UIScreen.mainScreen.bounds;
+    CGFloat w = s.size.width - 32;
+    self.settings = [[UIView alloc] initWithFrame:CGRectMake(16, s.size.height * 0.28, w, 256)];
+    self.settings.backgroundColor = [UIColor colorWithWhite:0 alpha:0.93];
+    self.settings.layer.cornerRadius = 16;
+    [self valueLabel:CGRectMake(12, 8, w - 24, 30)].text = @"浮標設定";
+    self.preview = [UIView new]; [self.settings addSubview:self.preview];
+    CGFloat half = (w - 24) / 2;
+    [self panelButton:@"小" frame:CGRectMake(12, 96, half - 4, 48) action:@selector(dotSmall)];
+    [self panelButton:@"中" frame:CGRectMake(16 + half, 96, half - 4, 48) action:@selector(dotLarge)];
+    UISlider *sl = [[UISlider alloc] initWithFrame:CGRectMake(12, 154, w - 24, 36)];
+    sl.minimumValue = 0.2; sl.maximumValue = 0.9; sl.value = self.dotAlpha;
+    [sl addTarget:self action:@selector(slid:) forControlEvents:UIControlEventValueChanged];
+    [self.settings addSubview:sl];
+    [self panelButton:@"完成" frame:CGRectMake(12, 198, w - 24, 46) action:@selector(closeSettings)];
+    [self.button.superview addSubview:self.settings];
+    [self drawPreview];
+    __weak UIView *panel = self.settings; // 忘了按完成：60 秒自己關
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (panel && panel == self.settings) [self closeSettings];
+    });
+}
+- (void)drawPreview { // 白色預覽：深色面板上看得出深淺
+    CGFloat d = UPDotSize(self.dotBig);
+    self.preview.frame = CGRectMake((self.settings.bounds.size.width - d) / 2, 66 - d / 2, d, d);
+    self.preview.layer.cornerRadius = d / 2;
+    self.preview.backgroundColor = [UIColor colorWithWhite:1 alpha:self.dotAlpha];
+}
+- (void)changedLook { [self drawPreview]; [self save]; [self tick]; }
+- (void)dotSmall { self.dotBig = NO; [self changedLook]; }
+- (void)dotLarge { self.dotBig = YES; [self changedLook]; }
+- (void)slid:(UISlider *)sl { self.dotAlpha = UPDotAlpha(sl.value); [self changedLook]; }
 - (void)refreshSettings {
     self.fatLabel.text = [NSString stringWithFormat:@"肥單 %.0f", gFat];
     self.normalLabel.text = [NSString stringWithFormat:@"普通 %.0f", gNormal];
@@ -746,10 +786,12 @@ static void saveShot(UIImage *img, UPCard c){ // 背景執行緒呼叫
     UIView *mark = [self.button viewWithTag:77];
     if (!mark) {
         mark = [UIView new]; mark.tag = 77; mark.userInteractionEnabled = NO;
-        mark.frame = CGRectMake(14.5, 14.5, 15, 15); mark.layer.cornerRadius = 7.5;
-        mark.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+        mark.backgroundColor = UIColor.blackColor;
         [self.button addSubview:mark];
     }
+    CGFloat md = UPDotSize(self.dotBig);
+    mark.frame = CGRectMake(22 - md / 2, 22 - md / 2, md, md); mark.layer.cornerRadius = md / 2;
+    mark.alpha = self.dotAlpha;
     mark.hidden = !self.dot;
     if (self.dot) {
         [self.button setTitle:@"" forState:UIControlStateNormal];
