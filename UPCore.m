@@ -266,3 +266,45 @@ NSString *UPCardLine(NSString *time, double amount, double minutes, double km, d
     put(a,11,[NSString stringWithFormat:@"%.0f",fat]); put(a,13,UPTierName(tier)); put(a,25,UPTypeName(type));
     return join(a);
 }
+
+// ---------- 時薪一行：最近一小時（不含休息）的基本金額換算 ----------
+double UPShiftStart(double shift, double last, double now){ return (shift<=0 || now-last>3*3600) ? now : shift; }
+static double UPActive(NSArray *rests, double a, double b){
+    double s=b-a;
+    for(NSArray *r in rests){
+        double f=[[r objectAtIndex:0] doubleValue], t=[[r objectAtIndex:1] doubleValue];
+        if(t<=0) t=b;
+        s-=MAX(0, MIN(t,b)-MAX(f,a));
+    }
+    return s;
+}
+static NSInteger UPByTs(id a, id b, void *c){ (void)c; return [[a objectForKey:@"ts"] compare:[b objectForKey:@"ts"]]; }
+NSString *UPPaceLine(NSArray *orders, NSArray *offers, NSArray *rests, double shift, double now, double fat, double normal){
+    if(shift<=0) return nil;
+    double total=UPActive(rests,shift,now);
+    if(total<1200) return nil;
+    double from=shift;
+    if(total>3600){ double lo=shift, hi=now; for(int i=0;i<50;i++){ double m=(lo+hi)/2; if(UPActive(rests,m,now)>3600) lo=m; else hi=m; } from=hi; }
+    double got=0, paid=0, busy=0, end=0; int missing=0;
+    for(NSDictionary *o in [orders sortedArrayUsingFunction:UPByTs context:NULL]){
+        double ts=[[o objectForKey:@"ts"] doubleValue], amt=[[o objectForKey:@"amt"] doubleValue], min=[[o objectForKey:@"min"] doubleValue];
+        if(ts<from-1 || ts>now) continue;
+        if(amt<=0){ missing++; continue; }
+        got+=amt;
+        if(min>0){ double e=ts+min*60; paid+=amt; if(e>end){ busy+=e-MAX(ts,end); end=e; } }
+    }
+    if(missing) return [NSString stringWithFormat:@"資料不全（缺%d單）", missing];
+    double rate=got*3600.0/MIN(total,3600);
+    if(rate>=fat-1e-9) return [NSString stringWithFormat:@"時薪%.0f｜高效", rate];
+    if(rate>=normal-1e-9) return [NSString stringWithFormat:@"時薪%.0f｜正常", rate];
+    int seen=0;
+    for(NSNumber *t in offers) if(t.doubleValue>now-1200 && t.doubleValue<=now) seen++;
+    NSString *why=(busy>0 && paid*60.0/busy<normal/60.0-1e-9) ? @"單價低" : seen<=1 ? @"單少" : @"空檔多";
+    return [NSString stringWithFormat:@"時薪%.0f｜瞎跑：%@", rate, why];
+}
+
+BOOL UPNear(NSArray *trips, double ts, double amt){
+    for(NSDictionary *t in trips)
+        if(fabs([[t objectForKey:@"start"] doubleValue]-ts)<180 && fabs([[t objectForKey:@"amt"] doubleValue]-amt)<1) return YES;
+    return NO;
+}

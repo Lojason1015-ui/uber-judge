@@ -263,6 +263,30 @@ int main(void){
     NSDictionary *nr=[NSDictionary dictionaryWithObjectsAndKeys:@"shop",@"shop",@"home",@"to",nil];
     CHECK([UPNavURL(nr) rangeOfString:@"destination=shop&"].location!=NSNotFound && [UPNavURL(nr) rangeOfString:@"home"].location==NSNotFound);
     CHECK(UPNavURL([NSDictionary dictionaryWithObject:@"home" forKey:@"to"])==nil && UPAppleURL([NSDictionary dictionaryWithObject:@"home" forKey:@"to"])==nil);
+    { // 時薪一行：滿 20 分鐘、282／250.2、瞎跑講原因
+        double s=1000000, n=s+1800;
+        #define ORD(t,a,m) [NSDictionary dictionaryWithObjectsAndKeys:@((double)(t)),@"ts",@((double)(a)),@"amt",@((double)(m)),@"min",nil]
+        #define PACE(o,of,r,now) UPPaceLine(o,of,r,s,now,282,250.2)
+        CHECK([PACE(@[ORD(s+100,150,20)],@[],@[],n) isEqualToString:@"時薪300｜高效"]);
+        CHECK([PACE(@[ORD(s+100,130,20)],@[],@[],n) isEqualToString:@"時薪260｜正常"]);
+        CHECK([PACE(@[ORD(s+100,90,20)],@[],@[],n) isEqualToString:@"時薪180｜瞎跑：單少"]);
+        NSArray *of=[NSArray arrayWithObjects:@(n-100),@(n-300),@(n-600),nil];
+        CHECK([PACE(@[ORD(s+100,90,20)],of,@[],n) isEqualToString:@"時薪180｜瞎跑：空檔多"]);
+        CHECK([PACE(@[ORD(s+100,40,20)],of,@[],n) isEqualToString:@"時薪80｜瞎跑：單價低"]);
+        NSArray *two=[NSArray arrayWithObjects:ORD(s+100,45,20),ORD(s+100,45,20),nil]; // 疊單時間重疊只算一次
+        CHECK([PACE(two,@[],@[],n) isEqualToString:@"時薪180｜瞎跑：單少"]);
+        CHECK([PACE(@[ORD(s+100,0,20)],@[],@[],n) isEqualToString:@"資料不全（缺1單）"]);
+        CHECK(PACE(@[],@[],@[],s+1199)==nil && UPPaceLine(@[],@[],@[],0,n,282,250.2)==nil);
+        NSArray *rest=[NSArray arrayWithObject:[NSArray arrayWithObjects:@(s+600),@(s+1800),nil]];
+        CHECK([PACE(@[ORD(s+100,150,20)],@[],rest,s+3000) isEqualToString:@"時薪300｜高效"]);
+        NSArray *old=[NSArray arrayWithObjects:ORD(s+100,500,20),ORD(s+7100,100,10),nil]; // 只看最近一小時
+        CHECK([PACE(old,@[],@[],s+7200) isEqualToString:@"時薪100｜瞎跑：單少"]);
+        CHECK(UPShiftStart(0,0,50)==50 && UPShiftStart(100,200,300)==100 && UPShiftStart(100,200,11001)==11001);
+        #undef ORD
+        #undef PACE
+    }
+    { NSArray *l=[NSArray arrayWithObject:[NSDictionary dictionaryWithObjectsAndKeys:@1000,@"start",@85,@"amt",nil]]; // 同一單不重記
+      CHECK(UPNear(l,1100,85) && !UPNear(l,1300,85) && !UPNear(l,1100,60) && !UPNear(nil,1,1)); }
     printf("%d checks, %d failed\n", total, fails);
     [pool drain];
     return fails!=0;

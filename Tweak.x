@@ -107,6 +107,7 @@ static NSString *uiPath(void){ return [kDir stringByAppendingPathComponent:@"ui.
 @property(nonatomic, strong) NSString *firstRead;      // 派單卡第一次讀到的值，要再讀到一樣的才判
 @property(nonatomic) double since30;                  // 這次浮框從何時開始出現
 @property(nonatomic) int font;                          // 字體大小 0/1/2
+@property(nonatomic) double shift, seen;                  // 這一班從何時起、最後一次派單
 @property(nonatomic) BOOL dot;                          // 平常只剩淡黑點
 @property(nonatomic) int hits, beats;
 @property(nonatomic) BOOL onTrip;                          // 畫面是取餐／外送中：不算等單
@@ -203,6 +204,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.rests = [NSMutableArray array];
     NSDictionary *clk = [NSDictionary dictionaryWithContentsOfFile:[kDir stringByAppendingPathComponent:@"clock.plist"]];
     for (NSArray *r in clk[@"rests"]) [self.rests addObject:r];
+    self.shift = [clk[@"shift"] doubleValue]; self.seen = [clk[@"seen"] doubleValue];
     self.online = [clk[@"on"] doubleValue]; self.alerted = [clk[@"alerted"] doubleValue];
     self.dot = YES;
     [self apply];
@@ -299,11 +301,12 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 - (BOOL)resting { return self.rests.count && [self.rests.lastObject[1] doubleValue] <= 0; }
 - (void)saveClock {
     [NSFileManager.defaultManager createDirectoryAtPath:kDir withIntermediateDirectories:YES attributes:nil error:NULL];
-    [@{@"on": @(self.online), @"alerted": @(self.alerted), @"rests": self.rests}
+    [@{@"shift": @(self.shift), @"seen": @(self.seen), @"on": @(self.online), @"alerted": @(self.alerted), @"rests": self.rests}
         writeToFile:[kDir stringByAppendingPathComponent:@"clock.plist"] atomically:YES];
     [self.done writeToFile:[kDir stringByAppendingPathComponent:@"done.plist"] atomically:YES];
 }
-- (void)goOnline { if (self.online <= 0 && !self.resting) { self.online = nowEpoch(); self.alerted = 0; [self saveClock]; } }
+- (void)touchShift { self.shift = UPShiftStart(self.shift, self.seen, nowEpoch()); self.seen = nowEpoch(); [self saveClock]; }
+- (void)goOnline { [self touchShift]; if (self.online <= 0 && !self.resting) { self.online = nowEpoch(); self.alerted = 0; [self saveClock]; } }
 - (void)pause {
     if (self.resting) return;
     [self.rests addObject:@[@(nowEpoch()), @0]];
@@ -320,11 +323,12 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [self goOnline]; [self saveClock]; [self tick];
     [self say:@"已上線"];
 }
-- (NSString *)hourLine {
-    NSMutableArray *all = [NSMutableArray arrayWithArray:self.done];
-    [all addObjectsFromArray:self.trips];
-    double got = 0; int left = 0;
-    return UPHour(all, self.rests, nowEpoch(), &got, &left) ? [NSString stringWithFormat:@"本時段$%.0f 剩%d分", got, left] : nil;
+- (NSString *)hourLine { // 時薪一行：最近一小時、只算基本金額
+    NSMutableArray *o = [NSMutableArray array], *offers = [NSMutableArray array];
+    for (NSDictionary *t in [self.done arrayByAddingObjectsFromArray:self.trips])
+        [o addObject:@{@"ts": t[@"start"], @"amt": t[@"amt"] ?: @0, @"min": t[@"min"] && t[@"end"] ? t[@"min"] : @0}];
+    for (NSDictionary *c in self.cards) [offers addObject:c[@"at"]];
+    return UPPaceLine(o, offers, self.rests, self.shift, nowEpoch(), gFat, gNormal);
 }
 - (void)forceRest { // 沒按暫停連續 12 小時：之後每小時提醒一次
     if (self.online <= 0 || self.resting) return;
@@ -359,7 +363,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 }
 - (void)endTrip:(NSDictionary *)tr done:(BOOL)done {
     double m = (nowEpoch() - [tr[@"start"] doubleValue]) / 60;
-    if (done) [self.done addObject:@{@"start": tr[@"start"], @"amt": tr[@"amt"] ?: @0}];
+    if (done) [self.done addObject:@{@"start": tr[@"start"], @"amt": tr[@"amt"] ?: @0, @"min": @(m), @"end": @(nowEpoch())}];
     while (self.done.count && [self.done.firstObject[@"start"] doubleValue] < nowEpoch() - 86400) [self.done removeObjectAtIndex:0];
     [self.trips removeObject:tr];
     [self saveTrips]; [self saveClock];
@@ -443,7 +447,7 @@ static void saveShot(UIImage *img, UPCard c){ // 背景執行緒呼叫
         NSFileManager *fm = NSFileManager.defaultManager;
         [fm createDirectoryAtPath:shotDir() withIntermediateDirectories:YES attributes:nil error:NULL];
         NSData *d = UIImageJPEGRepresentation(img, 0.6);
-        if (![d writeToFile:[shotDir() stringByAppendingPathComponent:UPShotName([f stringFromDate:NSDate.date], c.amount, c.km, c.minutes)] atomically:YES]) return;
+        if (![d writeToFile:[shotDir() stringByAppendingPathComponent:UPShotName([f stringFromDate:NSDate.date], c.amount < 0 ? -1 : UPBase(c.amount, MAX(c.bonus, 0)), c.km, c.minutes)] atomically:YES]) return;
         lastSig = sig; lastAt = nowEpoch();
         for (NSString *n in [fm contentsOfDirectoryAtPath:shotDir() error:NULL]) {
             NSString *p = [shotDir() stringByAppendingPathComponent:n];
@@ -484,7 +488,38 @@ static void saveShot(UIImage *img, UPCard c){ // 背景執行緒呼叫
     v.tag = 88;
     __weak UIButton *weakV = v;
     [v addAction:[UIAction actionWithHandler:^(UIAction *a){ [weakV removeFromSuperview]; }] forControlEvents:UIControlEventTouchUpInside];
+    NSArray *p = [[path.lastPathComponent stringByDeletingPathExtension] componentsSeparatedByString:@"_"];
+    double ts = [[NSFileManager.defaultManager attributesOfItemAtPath:path error:NULL].fileModificationDate timeIntervalSince1970];
+    double amt = p.count == 4 ? MAX([p[1] doubleValue], 0) : 0, min = p.count == 4 ? MAX([p[3] doubleValue], 0) : 0;
+    CGRect s = v.bounds;
+    NSArray *names = @[@"用這張開始計時", @"補記這單（已送完）"];
+    for (NSUInteger i = 0; i < names.count; i++) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        b.frame = CGRectMake(16, s.size.height - 140 + i * 56, s.size.width - 32, 48);
+        b.layer.cornerRadius = 10;
+        b.backgroundColor = [UIColor colorWithRed:0 green:0.45 blue:0.9 alpha:0.97];
+        b.titleLabel.font = [UIFont boldSystemFontOfSize:18];
+        [b setTitle:names[i] forState:UIControlStateNormal];
+        [b addAction:[UIAction actionWithHandler:^(UIAction *a){ [weakV removeFromSuperview]; [self addFromShot:ts amt:amt min:min done:i == 1]; }] forControlEvents:UIControlEventTouchUpInside];
+        [v addSubview:b];
+    }
     [self.button.superview addSubview:v];
+}
+- (void)addFromShot:(double)ts amt:(double)amt min:(double)min done:(BOOL)done {
+    if (UPNear([self.done arrayByAddingObjectsFromArray:self.trips], ts, amt)) { [self say:@"這單已經記過了"]; return; }
+    double age = nowEpoch() - ts;
+    if (!done) {
+        if (age > 3 * 3600) { [self say:@"超過 3 小時，只能用補記"]; return; }
+        [self startAt:ts shop:nil amt:amt min:min how:@"原圖："];
+        return;
+    }
+    if (age > 86400) { [self say:@"超過一天，不補記"]; return; }
+    [self.done addObject:@{@"start": @(ts), @"amt": @(amt), @"min": @(min), @"end": @(ts + min * 60)}];
+    [self touchShift];
+    if (ts < self.shift) self.shift = ts;
+    [self saveClock]; [self saveTrips]; [self tick];
+    logAppend(UPTripLine(stamp(), @"補記", UPModeUber, min));
+    [self say:[NSString stringWithFormat:@"已補記 %@ 那單\n$%.0f", hm(ts), amt]];
 }
 - (void)scan { // 在 Uber 畫面定時讀一次：有新派單就跳判讀；沒卡片再看是不是接單了。文字只在記憶體
     if (self.menu || self.settings || self.resting) return;
@@ -726,8 +761,8 @@ static void saveShot(UIImage *img, UPCard c){ // 背景執行緒呼叫
     [self placeNames];
 }
 - (void)placeNames {
-    CGFloat k = UPScale(self.font), w = 110 * k, x = MIN(MAX(self.button.center.x - w / 2, 4), UIScreen.mainScreen.bounds.size.width - w - 4);
-    self.names.frame = CGRectMake(x, CGRectGetMaxY(self.button.frame) + 2, w, 14 * k * MIN(MAX(self.trips.count + 1, 1), 3));
+    CGFloat k = UPScale(self.font), w = 170 * k, x = MIN(MAX(self.button.center.x - w / 2, 4), UIScreen.mainScreen.bounds.size.width - w - 4);
+    self.names.frame = CGRectMake(x, CGRectGetMaxY(self.button.frame) + 2, w, 14 * k * MIN(MAX([self.names.text componentsSeparatedByString:@"\n"].count, 1), 4));
 }
 - (void)reset { // 送完一單或剛上線：長按選單裡點
     [self closeMenu];
@@ -806,7 +841,7 @@ static void saveShot(UIImage *img, UPCard c){ // 背景執行緒呼叫
     NSMutableDictionary *snap = [NSMutableDictionary dictionaryWithDictionary:@{@"at": @(nowEpoch()), @"amt": @(base), @"min": @(c.minutes), @"km": @(c.km)}];
     if ([route[@"shop"] length]) snap[@"shop"] = route[@"shop"];
     [self.cards addObject:snap]; // 存底：按漏了可以從這裡回推開始時間
-    while (self.cards.count > 10) [self.cards removeObjectAtIndex:0];
+    while (self.cards.count > 60) [self.cards removeObjectAtIndex:0];
     [self.cards writeToFile:[kDir stringByAppendingPathComponent:@"cards.plist"] atomically:YES];
     self.pending = snap; self.hits = 0;
     for (UIButton *b in @[self.look, self.nav]) { // 地址沒讀到就變灰

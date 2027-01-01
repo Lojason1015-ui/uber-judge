@@ -84,3 +84,6 @@ BOOL UPShow(BOOL front, double since, double now, BOOL busyUI); // 浮框出現 
 int UPTwoReads(NSString *first, NSString *now); // 1＝連兩次一樣；0＝第一次；-1＝不一致
 double UPBase(double amount, double bonus); // 基本報酬＝金額−加成
 NSString *UPCardLine(NSString *time, double amount, double minutes, double km, double bonus, int type, double fat, int tier);
+double UPShiftStart(double shift, double last, double now); // 超過 3 小時沒動靜＝新的一班
+NSString *UPPaceLine(NSArray *orders, NSArray *offers, NSArray *rests, double shift, double now, double fat, double normal); // orders=@{ts,amt,min}；不足 20 分回 nil
+BOOL UPNear(NSArray *trips, double ts, double amt); // 3 分鐘內同金額＝記過了
