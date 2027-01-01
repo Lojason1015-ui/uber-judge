@@ -223,7 +223,15 @@ int main(void){
     CHECK([UPSimpleText(50,40,4.7,280,UPGrind,UPTypeNormal,1798732800,NO) rangeOfString:@"$50　40分　4.7公里\n離肥單差$27\n每分鐘賺$3.1"].location==0);
     CHECK([UPSimpleText(47,8,1,280,UPFat,UPTypeNormal,1798732800,NO) rangeOfString:@"低於底線$48"].location!=NSNotFound);
     CHECK([UPSimpleText(46,8,1,280,UPFat,UPTypeNormal,1798732799,NO) rangeOfString:@"低於底線"].location==NSNotFound);
-    CHECK([[UPCardLine(@"t",50,21,4.7,UPTypeNormal,280,UPGrind) componentsSeparatedByString:@","] count]==26);
+    CHECK([[UPCardLine(@"t",50,21,4.7,-1,UPTypeNormal,282,UPGrind) componentsSeparatedByString:@","] count]==26);
+    { // 0.5.7
+        CHECK(UPBase(59,11)==48 && UPBase(59,-1)==59 && UPBase(-1,11)==-1);
+        NSArray *f=[UPCardLine(@"t",86,18,4.0,18,UPTypeNormal,282,UPNormalTier) componentsSeparatedByString:@","];
+        CHECK([[f objectAtIndex:3] isEqualToString:@"86"] && [[f objectAtIndex:6] isEqualToString:@"18"] && [[f objectAtIndex:15] isEqualToString:@"68"]);
+        CHECK(UPTier(UPBase(86,18),4.0,282,250.2,0)==UPNormalTier && UPTier(86,4.0,282,250.2,0)==UPFat);
+        CHECK(UPTripScreen(@"範例店\n前往取餐") && UPTripScreen(@"完成外送"));
+        CHECK(!UPTripScreen(@"前往取餐\n接受") && !UPTripScreen(@"地圖 上線中") && !UPTripScreen(nil));
+    }
     CHECK([UPCleanShop(@"• 測試便當 範例店(") isEqualToString:@"測試便當 範例店"]);
     CHECK([UPCleanShop(@">測試飯館 (範例店)") isEqualToString:@"測試飯館 (範例店)"]);
     CHECK([UPCleanShop(@"測試飯館（範例店）)") isEqualToString:@"測試飯館（範例店）"]);

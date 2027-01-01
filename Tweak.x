@@ -53,7 +53,7 @@ static NSString *readText(UIImage *shot){
 static NSString *UPCardKey(UPCard c){ return [NSString stringWithFormat:@"%.0f/%.0f/%.1f", c.amount, c.minutes, c.km]; }
 static NSString *const kDir = @"/var/mobile/Documents/UberJudge";
 static double gDelay = 8; // 雙單／加單拖延分鐘（用戶估 5～10），設定頁可調
-static double gFat = 280, gNormal = 250; // 跟熊貓同一套門檻，設定頁可調
+static double gFat = 282, gNormal = 250.2; // 跟熊貓同一套門檻，設定頁可調
 static NSTimeInterval nowEpoch(void){ return NSDate.date.timeIntervalSince1970; }
 static NSString *stamp(void){
     NSDateFormatter *f = [NSDateFormatter new];
@@ -101,6 +101,7 @@ static NSString *uiPath(void){ return [kDir stringByAppendingPathComponent:@"ui.
 @property(nonatomic) double online, alerted;                // 連續上線起點（0＝沒在算）、上次提醒
 @property(nonatomic, strong) NSDictionary *pending;         // 等著看有沒有接單的那張
 @property(nonatomic) int hits, beats;
+@property(nonatomic) BOOL onTrip;                          // 畫面是取餐／外送中：不算等單、門檻不降
 @property(nonatomic) BOOL away, peeking, manualOnly; // manualOnly＝關掉自動判單
 @property(nonatomic, strong) NSString *lastKey;      // 目前畫面上已判過的卡
 @property(nonatomic) int gone;                       // 連續幾次沒看到卡
@@ -179,6 +180,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     if (saved[@"delay"]) gDelay = MIN(MAX([saved[@"delay"] doubleValue], 0), 30);
     if ([saved[@"fat"] doubleValue] >= 100) gFat = [saved[@"fat"] doubleValue];
     if ([saved[@"normal"] doubleValue] >= 100) gNormal = MIN([saved[@"normal"] doubleValue], gFat);
+    if (gFat == 280 && gNormal == 250) { gFat = 282; gNormal = 250.2; } // 舊預設改成跟熊貓同一套（每分鐘 4.70）
     self.names = [UILabel new]; // 計時中的店名
     self.names.font = [UIFont boldSystemFontOfSize:11];
     self.names.textColor = UIColor.whiteColor;
@@ -445,6 +447,8 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
                 }
                 if (!self.slowDue) return;
                 self.slowDue = NO;
+                self.onTrip = UPTripScreen(text);
+                if (self.onTrip) { self.since = NSDate.date; [self tick]; } // 接單後停等單；回到地圖才重新算
                 if (!(self.boxY > 0 && !self.box.hidden) && ++self.gone >= 2 && self.lastKey) { self.lastKey = nil; if (!self.look.hidden) [self dismiss]; }
                 NSDictionary *p = self.pending; // 剛看過的單：畫面出現店名兩次＝接了
                 if (![p[@"shop"] length] || nowEpoch() - [p[@"at"] doubleValue] > 180) return;
@@ -521,7 +525,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 - (void)normalUp { [self change:0 normal:5]; }
 - (void)delayDown { gDelay = MAX(gDelay - 1, 0); [self change:0 normal:0]; }
 - (void)delayUp { gDelay = MIN(gDelay + 1, 30); [self change:0 normal:0]; }
-- (void)defaults { gDelay = 8; gFat = 280; gNormal = 250; [self change:0 normal:0]; }
+- (void)defaults { gDelay = 8; gFat = 282; gNormal = 250.2; [self change:0 normal:0]; }
 - (void)closeSettings { [self.settings removeFromSuperview]; self.settings = nil; }
 - (UIButton *)mark:(NSString *)title slot:(int)i { // 小條下面一排，右邊留給浮標
     UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -592,6 +596,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     int run = self.trips.count ? (int)((nowEpoch() - start) / 60) : 0;
     NSString *title = self.trips.count ? [NSString stringWithFormat:self.mini ? @"%d" : @"這單\n%d分", run]
         : self.resting ? @"休息"
+        : self.onTrip ? @"接單中"
         : self.mini ? [NSString stringWithFormat:@"%d", w] : [NSString stringWithFormat:@"等單\n%d分", w];
     [self.button setTitle:title forState:UIControlStateNormal];
     self.button.backgroundColor = self.trips.count ? [UIColor colorWithRed:0 green:0.55 blue:0.25 alpha:0.95]
@@ -628,10 +633,12 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 - (void)paint:(UPCard)c tier:(int)tier idle:(double)idle saved:(BOOL)saved {
     int type = UPType(c.addon, c.dbl);
     BOOL errand = (c.flags & (UPFlagStairs | UPFlagCash)) != 0;
+    double base = UPBase(c.amount, c.bonus); // 判單、差額、每分鐘賺只算基本報酬
     BOOL night = type == UPTypeNormal && !errand && UPNightTier(c.amount, c.minutes, c.bonus, nowEpoch(), idle) >= 0;
     BOOL stacked = type != UPTypeNormal && tier >= 0;
-    NSMutableString *body = [NSMutableString stringWithString:night ? UPNightText(c.amount, c.minutes, c.bonus, c.km, idle) : stacked ? UPStackText(c.amount, c.minutes, c.km, errand, gDelay, gNormal - UPDrop(idle), type)
-        : UPSimpleText(c.amount, c.minutes, c.km, (errand ? gNormal : gFat) - UPDrop(idle), tier, type, nowEpoch(), errand)];
+    NSMutableString *body = [NSMutableString stringWithString:night ? UPNightText(c.amount, c.minutes, c.bonus, c.km, idle) : stacked ? UPStackText(base, c.minutes, c.km, errand, gDelay, gNormal - UPDrop(idle), type)
+        : UPSimpleText(base, c.minutes, c.km, (errand ? gNormal : gFat) - UPDrop(idle), tier, type, nowEpoch(), errand)];
+    if (!night && c.bonus > 0 && c.amount >= 0) [body insertString:[NSString stringWithFormat:@"$%.0f＝基本%.0f＋加成%.0f\n", c.amount, base, c.bonus] atIndex:0];
     if (UPDrop(idle) > 0) [body appendFormat:@"\n等單中 門檻降%.0f", UPDrop(idle)];
     if (c.flags) [body appendFormat:@"\n⚠%@%@%@", c.flags & UPFlagStairs ? @" 上樓/電話" : @"",
                   c.flags & UPFlagCash ? @" 現金/找錢" : @"", c.flags & UPFlagNote ? @" 備註" : @""];
@@ -659,14 +666,15 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.lastKey = UPCardKey(c); self.gone = 0;
     if (self.resting) [self resume]; // 看到派單就是在線上
     [self goOnline];
-    double idle = self.trips.count ? 0 : -self.since.timeIntervalSinceNow;
+    double idle = self.trips.count || self.onTrip ? 0 : -self.since.timeIntervalSinceNow;
+    double base = UPBase(c.amount, c.bonus);
     BOOL errand = (c.flags & (UPFlagStairs | UPFlagCash)) != 0;
-    double amt = errand && c.km >= 0 && c.amount >= 0 ? c.amount * (6.0 + 2.2 * c.km) / UPJudgeMinutes(c.km, c.minutes) : c.amount;
+    double amt = errand && c.km >= 0 && base >= 0 ? base * (6.0 + 2.2 * c.km) / UPJudgeMinutes(c.km, c.minutes) : base;
     int tier = UPTier(amt, c.km, gFat, gNormal, idle);
     int nt = !c.addon && !c.dbl && !errand ? UPNightTier(c.amount, c.minutes, c.bonus, nowEpoch(), idle) : -1;
     if (nt >= 0) tier = nt;
-    if (c.addon || c.dbl) tier = UPStackTier(c.amount, c.km, c.minutes, errand, gDelay, gNormal - UPDrop(idle));
-    BOOL saved = logAppend(UPCardLine(stamp(), c.amount, c.minutes, c.km, UPType(c.addon, c.dbl), gFat, tier));
+    if (c.addon || c.dbl) tier = UPStackTier(base, c.km, c.minutes, errand, gDelay, gNormal - UPDrop(idle));
+    BOOL saved = logAppend(UPCardLine(stamp(), c.amount, c.minutes, c.km, c.bonus, UPType(c.addon, c.dbl), gFat, tier));
     BOOL closedZone = UPClosed(route[@"to"], nowEpoch());
     [self paint:c tier:closedZone ? UPGrind : tier idle:idle saved:saved];
     if (closedZone) { // 蓋掉接／不接：管制區不要去
@@ -681,7 +689,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [self expire];
     if (tier == UPFat) AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);
     self.route = route;
-    NSMutableDictionary *snap = [NSMutableDictionary dictionaryWithDictionary:@{@"at": @(nowEpoch()), @"amt": @(c.amount), @"min": @(c.minutes), @"km": @(c.km)}];
+    NSMutableDictionary *snap = [NSMutableDictionary dictionaryWithDictionary:@{@"at": @(nowEpoch()), @"amt": @(base), @"min": @(c.minutes), @"km": @(c.km)}];
     if ([route[@"shop"] length]) snap[@"shop"] = route[@"shop"];
     [self.cards addObject:snap]; // 存底：按漏了可以從這裡回推開始時間
     while (self.cards.count > 10) [self.cards removeObjectAtIndex:0];

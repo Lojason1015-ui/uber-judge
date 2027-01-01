@@ -239,9 +239,11 @@ NSString *UPStackText(double amount, double card, double km, BOOL errand, double
     if(!ok) [s appendFormat:@"\n差$%.0f才接", ceil(need*t/60.0-amount-1e-9)];
     return s;
 }
-NSString *UPCardLine(NSString *time, double amount, double minutes, double km, int type, double fat, int tier){
+double UPBase(double amount, double bonus){ return amount<0 ? amount : MAX(amount-MAX(bonus,0),0); }
+NSString *UPCardLine(NSString *time, double amount, double minutes, double km, double bonus, int type, double fat, int tier){
     NSMutableArray *a=blank(time, @"判單", UPModeUber);
     put(a,3,cell(amount,@"%.0f")); put(a,4,cell(minutes,@"%.0f")); put(a,5,cell(km,@"%.1f"));
+    put(a,6,cell(bonus,@"%.0f")); put(a,15,cell(UPBase(amount,bonus),@"%.0f"));
     put(a,11,[NSString stringWithFormat:@"%.0f",fat]); put(a,13,UPTierName(tier)); put(a,25,UPTypeName(type));
     return join(a);
 }

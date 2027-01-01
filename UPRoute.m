@@ -111,6 +111,10 @@ NSString *UPAppleURL(NSDictionary *r){
     return [shop length] ? [NSString stringWithFormat:@"maps://?daddr=%@&dirflg=d",enc(shop)] : nil;
 }
 static NSString *squash(NSString *s){ return sub(s ?: @"",@"[\\s\\-()（）\\[\\]・·.,，。|｜]+",@""); }
+BOOL UPTripScreen(NSString *screen){ // 取餐／外送中的畫面字樣（未用實機畫面核對）
+    NSString *t=screen ?: @"";
+    return has(t,@"前往取餐|確認取餐|取餐完成|完成取餐|確認取貨|開始外送|開始配送|完成外送|完成配送") && !has(t,@"接\\s*受|配\\s*對");
+}
 BOOL UPPickupSeen(NSString *screen, NSString *shop){
     NSString *n=squash(shop);
     if([n length]<3 || has(screen ?: @"",@"接\\s*受|配\\s*對")) return NO;
