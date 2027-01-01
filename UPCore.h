@@ -75,6 +75,7 @@ double UPDrop(double idleSec); // 等單每 1 分門檻降 1，最多 20
 BOOL UPHour(NSArray *trips, NSArray *rests, double now, double *got, int *leftMin);
 // 判單框第二行起：金額公里分鐘、離肥單差、每分鐘賺、幾點送完、底線提醒。時薪不顯示
 NSString *UPSimpleText(double amount, double minutes, double km, double fat, int tier, int type, double now, BOOL errand); // errand：上樓／電話／找錢，時間加 5 分，只判接不接
+BOOL UPShow(BOOL front, double since, double now, BOOL busyUI); // 浮框出現 30 秒後藏；選單開著不藏
 int UPTwoReads(NSString *first, NSString *now); // 1＝連兩次一樣；0＝第一次；-1＝不一致
 double UPBase(double amount, double bonus); // 基本報酬＝金額−加成
 NSString *UPCardLine(NSString *time, double amount, double minutes, double km, double bonus, int type, double fat, int tier);

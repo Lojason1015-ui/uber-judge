@@ -224,6 +224,9 @@ int main(void){
     CHECK([UPSimpleText(47,8,1,280,UPFat,UPTypeNormal,1798732800,NO) rangeOfString:@"低於底線$48"].location!=NSNotFound);
     CHECK([UPSimpleText(46,8,1,280,UPFat,UPTypeNormal,1798732799,NO) rangeOfString:@"低於底線"].location==NSNotFound);
     CHECK([[UPCardLine(@"t",50,21,4.7,-1,UPTypeNormal,282,UPGrind) componentsSeparatedByString:@","] count]==26);
+    { // 0.5.9：出現 30 秒自己藏
+        CHECK(UPShow(YES,100,129,NO) && !UPShow(YES,100,130,NO) && !UPShow(NO,100,101,NO) && UPShow(YES,100,500,YES) && !UPShow(NO,100,101,YES));
+    }
     { // 0.5.7
         CHECK(UPTwoReads(nil,@"86/18/4.0")==0 && UPTwoReads(@"86/18/4.0",@"86/18/4.0")==1 && UPTwoReads(@"86/18/4.0",@"85/18/4.0")==-1);
         CHECK(UPBase(59,11)==48 && UPBase(59,-1)==59 && UPBase(-1,11)==-1);

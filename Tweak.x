@@ -105,6 +105,8 @@ static NSString *uiPath(void){ return [kDir stringByAppendingPathComponent:@"ui.
 @property(nonatomic) double online, alerted;                // 連續上線起點（0＝沒在算）、上次提醒
 @property(nonatomic, strong) NSDictionary *pending;         // 等著看有沒有接單的那張
 @property(nonatomic, strong) NSString *firstRead;      // 派單卡第一次讀到的值，要再讀到一樣的才判
+@property(nonatomic) double since30;                  // 這次浮框從何時開始出現
+@property(nonatomic) BOOL wasFront;
 @property(nonatomic) int hits, beats;
 @property(nonatomic) BOOL onTrip;                          // 畫面是取餐／外送中：不算等單、門檻不降
 @property(nonatomic) BOOL away, peeking, manualOnly; // manualOnly＝關掉自動判單
@@ -397,7 +399,10 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 - (void)front {
     if (self.busy) return; // 手動抓圖時自己藏、自己放回
     SBLockScreenManager *lock = [NSClassFromString(@"SBLockScreenManager") sharedInstance];
-    self.win.hidden = !uberFront() || [lock isUILocked];
+    BOOL on = uberFront() && ![lock isUILocked];
+    if (on && !self.wasFront) self.since30 = nowEpoch(); // 切回 Uber：重新出現 30 秒
+    self.wasFront = on;
+    self.win.hidden = !UPShow(on, self.since30, nowEpoch(), self.menu || self.settings);
 }
 - (void)beat {
     [self forceRest];
@@ -679,6 +684,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [self fit];
 }
 - (void)show:(UPCard)c route:(NSDictionary *)route {
+    self.since30 = nowEpoch(); // 新派單：重新出現 30 秒
     if (!c.isCard) { [self say:UPText(c)]; return; }
     [self endCard];
     self.card = c;
@@ -736,6 +742,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [self closeSettings];
     if (!uberFront()) { [self showMenu]; return; } // 別的 App 不判讀
     if (self.busy) return; // 背景讀取中也照樣判，按鈕不能被吃掉
+    self.since30 = nowEpoch();
     self.busy = YES;
     [self dismiss]; // 按下就清掉上一張的結果
     self.win.hidden = YES; // 先藏自己，免得讀到自己的字
