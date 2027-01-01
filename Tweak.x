@@ -26,6 +26,10 @@ static BOOL openURLString(NSString *s){
     return u && [[NSClassFromString(@"LSApplicationWorkspace") defaultWorkspace] openSensitiveURL:u withOptions:nil];
 }
 
+@interface SBLockScreenManager : NSObject
++ (instancetype)sharedInstance;
+- (BOOL)isUILocked;
+@end
 static BOOL uberFront(void){ // 認不出前景時照常顯示
     SpringBoard *sb = (SpringBoard *)UIApplication.sharedApplication;
     if (![sb respondsToSelector:@selector(_accessibilityFrontMostApplication)]) return YES;
@@ -200,6 +204,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.online = [clk[@"on"] doubleValue]; self.alerted = [clk[@"alerted"] doubleValue];
     [self apply];
     self.timer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(beat) userInfo:nil repeats:YES];
+    [NSTimer scheduledTimerWithTimeInterval:0.25 target:self selector:@selector(front) userInfo:nil repeats:YES]; // 切 App 立刻收
     self.win.hidden = NO;
     [self save];
     return YES;
@@ -388,13 +393,19 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [self startAt:ts shop:c[@"shop"] amt:[c[@"amt"] doubleValue] how:@"截圖："];
 }
 // ---------- 前景與接單偵測 ----------
+// 浮框只在 Uber 前景（且沒鎖屏）顯示；計時看的是開始時間，藏起來照算
+- (void)front {
+    if (self.busy) return; // 手動抓圖時自己藏、自己放回
+    SBLockScreenManager *lock = [NSClassFromString(@"SBLockScreenManager") sharedInstance];
+    self.win.hidden = !uberFront() || [lock isUILocked];
+}
 - (void)beat {
     [self forceRest];
     if (self.busy) return;
     BOOL away = !uberFront();
     if (away && !self.away) { [self closeMenu]; [self closeSettings]; [self dismiss]; }
     self.away = away;
-    self.win.hidden = away && !self.trips.count; // 別的 App：沒在計時就整個收起
+    [self front];
     BOOL slow = ++self.beats % 3 == 0;
     if (slow) [self tick];
     // 新派單每秒找一次；接單偵測、收框照舊 3 秒一次。上一輪還沒讀完就等下一秒
