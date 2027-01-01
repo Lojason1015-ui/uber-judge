@@ -266,6 +266,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [titles addObject:self.manualOnly ? @"自動判單：關（點一下開）" : @"自動判單：開（點一下關）"];
     [acts addObject:^{ self.manualOnly = !self.manualOnly; [self save]; [self say:self.manualOnly ? @"改成長按選「判讀這張」才判" : @"自動判單已開"]; }];
     [titles addObject:@"等單歸零"]; [acts addObject:^{ [self reset]; }];
+    [titles addObject:self.mini ? @"浮標放大" : @"浮標縮小"]; [acts addObject:^{ [self toggleMini]; }]; // 原本是雙擊
     [titles addObject:@"設定"]; [acts addObject:^{ [self openSettings]; }];
     [titles addObject:@"關閉浮標"]; [acts addObject:^{ [self closeFloat]; }];
     [titles addObject:@"🔄 重啟 SpringBoard"]; [acts addObject:^{ [self confirm:@"確定重啟 SpringBoard" then:^{ exit(0); }]; }]; // launchd 會自動拉起來
