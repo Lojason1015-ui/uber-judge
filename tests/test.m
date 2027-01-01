@@ -292,6 +292,9 @@ int main(void){
     // 浮標設定跟熊貓同一套：小30／中38，透明度 0.2～0.9，預設 0.5
     CHECK(UPDotSize(NO)==30 && UPDotSize(YES)==38);
     CHECK(UPDotAlpha(0)==0.5 && UPDotAlpha(0.05)==0.2 && UPDotAlpha(2)==0.9 && UPDotAlpha(0.7)==0.7);
+    // 選單太長要縮列高，「取消」不能掉到螢幕外
+    CHECK(UPRowHeight(8,736)==38 && UPRowHeight(0,736)==38);
+    CHECK(UPRowHeight(20,667)*20<=667-100 && UPRowHeight(20,667)>=24);
     printf("%d checks, %d failed\n", total, fails);
     [pool drain];
     return fails!=0;

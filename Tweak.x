@@ -108,6 +108,7 @@ static NSString *uiPath(void){ return [kDir stringByAppendingPathComponent:@"ui.
 @property(nonatomic) double since30;                  // 這次浮框從何時開始出現
 @property(nonatomic) int font;                          // 字體大小 0/1/2
 @property(nonatomic) double shift, seen;                  // 這一班從何時起、最後一次派單
+@property(nonatomic, strong) UIView *viewer;          // 看原圖時
 @property(nonatomic) BOOL dotBig;
 @property(nonatomic) double dotAlpha;
 @property(nonatomic, strong) UIView *preview;
@@ -243,13 +244,13 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [self closeMenu];
     [self dismiss];
     CGRect b = UIScreen.mainScreen.bounds;
-    CGFloat h = titles.count * 38;
+    CGFloat row = UPRowHeight(titles.count, b.size.height), h = titles.count * row;
     CGFloat x = MIN(MAX(self.button.center.x - 100, 8), b.size.width - 208);
     CGFloat y = MAX(MIN(CGRectGetMaxY(self.button.frame) + 6, b.size.height - h - 40), 50);
     self.menu = [[UIView alloc] initWithFrame:CGRectMake(x, y, 200, h)];
     for (NSUInteger i = 0; i < titles.count; i++) {
         UIButton *m = [UIButton buttonWithType:UIButtonTypeCustom];
-        m.frame = CGRectMake(0, i * 38, 200, 35);
+        m.frame = CGRectMake(0, i * row, 200, row - 3);
         m.layer.cornerRadius = 8;
         m.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.95];
         m.titleLabel.font = [UIFont boldSystemFontOfSize:14];
@@ -422,7 +423,8 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     BOOL on = uberFront() && ![lock isUILocked];
     if (!on) self.since30 = 0; // 切回只留黑點，不自己跳出來
     self.win.hidden = !on;
-    BOOL dot = !UPShow(on, self.since30, nowEpoch(), self.menu || self.settings);
+    if (!on) [self.viewer removeFromSuperview];
+    BOOL dot = !UPShow(on, self.since30, nowEpoch(), self.menu || self.settings || self.viewer.superview);
     if (dot != self.dot) { self.dot = dot; if (dot) [self dismiss]; [self apply]; }
 }
 // 輕點任何浮框：縮成淡黑點；點黑點展開 30 秒
@@ -511,7 +513,9 @@ static void saveShot(UIImage *img, UPCard c){ // 背景執行緒呼叫
     v.imageView.contentMode = UIViewContentModeScaleAspectFit;
     v.contentHorizontalAlignment = UIControlContentHorizontalAlignmentFill;
     v.contentVerticalAlignment = UIControlContentVerticalAlignmentFill;
-    v.tag = 88;
+    [self.viewer removeFromSuperview]; self.viewer = v; // 看圖時不掃畫面，免得把舊圖當新派單
+    __weak UIButton *old = v;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 90 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [old removeFromSuperview]; });
     __weak UIButton *weakV = v;
     [v addAction:[UIAction actionWithHandler:^(UIAction *a){ [weakV removeFromSuperview]; }] forControlEvents:UIControlEventTouchUpInside];
     NSArray *p = [[path.lastPathComponent stringByDeletingPathExtension] componentsSeparatedByString:@"_"];
@@ -549,7 +553,7 @@ static void saveShot(UIImage *img, UPCard c){ // 背景執行緒呼叫
     [self say:[NSString stringWithFormat:@"已補記 %@ 那單\n$%.0f", hm(ts), amt]];
 }
 - (void)scan { // 在 Uber 畫面定時讀一次：有新派單就跳判讀；沒卡片再看是不是接單了。文字只在記憶體
-    if (self.menu || self.settings || self.resting) return;
+    if (self.menu || self.settings || self.viewer.superview || self.resting) return;
     UPShot f = (UPShot)dlsym(RTLD_DEFAULT, "_UICreateScreenUIImage");
     if (!f) return;
     self.peeking = YES;
@@ -588,7 +592,7 @@ static void saveShot(UIImage *img, UPCard c){ // 背景執行緒呼叫
             }
             dispatch_async(dispatch_get_main_queue(), ^{
                 self.peeking = NO;
-                if (self.busy || !text || !uberFront()) return; // 手動判讀中：以手動為準
+                if (self.busy || self.viewer.superview || !text || !uberFront()) return; // 手動判讀中：以手動為準
                 if (card.isCard) {
                     self.gone = 0;
                     if (card.amount < 0 || card.km < 0 || card.minutes < 0) return; // 還在跳出來，下一輪再讀

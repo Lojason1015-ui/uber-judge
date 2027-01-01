@@ -316,3 +316,5 @@ BOOL UPShotTaken(NSArray *trips, double ts){
 
 double UPDotSize(BOOL big){ return big ? 38 : 30; }
 double UPDotAlpha(double v){ return v<=0 ? 0.5 : MIN(MAX(v,0.2),0.9); }
+
+double UPRowHeight(unsigned long count, double screenH){ return count ? MIN(38, floor((screenH-100)/count)) : 38; }
