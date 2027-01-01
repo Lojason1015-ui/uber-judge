@@ -144,12 +144,8 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.button.titleLabel.font = [UIFont boldSystemFontOfSize:14];
     self.button.titleLabel.numberOfLines = 2;
     self.button.titleLabel.textAlignment = NSTextAlignmentCenter;
-    UITapGestureRecognizer *once = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(read)];
-    UITapGestureRecognizer *twice = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleMini)];
-    twice.numberOfTapsRequired = 2;
-    [once requireGestureRecognizerToFail:twice]; // 雙擊時不要順便判單
-    [self.button addGestureRecognizer:once];
-    [self.button addGestureRecognizer:twice];
+    [self.button addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(vanish)]]; // 輕點就消
+    self.button.accessibilityLabel = @"UberJudge";
     [self.button addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(openMenu:)]];
     [self.button addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)]];
     [root addSubview:self.button];
@@ -166,7 +162,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.box.contentEdgeInsets = UIEdgeInsetsMake(4, 8, 4, 8);
 #pragma clang diagnostic pop
     self.box.hidden = YES;
-    [self.box addTarget:self action:@selector(dismiss) forControlEvents:UIControlEventTouchUpInside];
+    [self.box addTarget:self action:@selector(vanish) forControlEvents:UIControlEventTouchUpInside];
     [self.box addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(copyLog:)]];
     [self.box addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(dragBox:)]];
     [root addSubview:self.box];
@@ -194,6 +190,8 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.names.backgroundColor = [UIColor colorWithWhite:0 alpha:0.7];
     self.names.textAlignment = NSTextAlignmentCenter;
     self.names.numberOfLines = 3;
+    self.names.userInteractionEnabled = YES;
+    [self.names addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(vanish)]];
     [root addSubview:self.names];
     [root bringSubviewToFront:self.button]; // 浮標永遠點得到
     self.cards = [NSMutableArray arrayWithContentsOfFile:[kDir stringByAppendingPathComponent:@"cards.plist"]] ?: [NSMutableArray array];
@@ -256,6 +254,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 - (void)showMenu {
     NSMutableArray *titles = [NSMutableArray array], *acts = [NSMutableArray array];
     double now = nowEpoch();
+    if (uberFront()) { [titles addObject:@"判讀這張"]; [acts addObject:^{ [self read]; }]; } // 原本是輕點浮標
     for (NSDictionary *tr in self.trips) {
         [titles addObject:[NSString stringWithFormat:@"送達 %@ %.0f分", tr[@"shop"] ?: hm([tr[@"start"] doubleValue]), floor((now - [tr[@"start"] doubleValue]) / 60)]];
         [acts addObject:^{ [self endTrip:tr done:YES]; }];
@@ -265,7 +264,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     else { [titles addObject:@"暫停休息"]; [acts addObject:^{ [self pause]; }]; }
     if (self.trips.count) { NSDictionary *last = self.trips.lastObject; [titles addObject:@"取消最後一筆計時"]; [acts addObject:^{ [self endTrip:last done:NO]; }]; }
     [titles addObject:self.manualOnly ? @"自動判單：關（點一下開）" : @"自動判單：開（點一下關）"];
-    [acts addObject:^{ self.manualOnly = !self.manualOnly; [self save]; [self say:self.manualOnly ? @"改成按浮標才判" : @"自動判單已開"]; }];
+    [acts addObject:^{ self.manualOnly = !self.manualOnly; [self save]; [self say:self.manualOnly ? @"改成長按選「判讀這張」才判" : @"自動判單已開"]; }];
     [titles addObject:@"等單歸零"]; [acts addObject:^{ [self reset]; }];
     [titles addObject:@"設定"]; [acts addObject:^{ [self openSettings]; }];
     [titles addObject:@"關閉浮標"]; [acts addObject:^{ [self closeFloat]; }];
@@ -397,13 +396,15 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 // ---------- 前景與接單偵測 ----------
 // 浮框只在 Uber 前景（且沒鎖屏）顯示；計時看的是開始時間，藏起來照算
 - (void)front {
-    if (self.busy) return; // 手動抓圖時自己藏、自己放回
+    if (self.busy && uberFront()) return; // 手動抓圖時自己藏、自己放回
     SBLockScreenManager *lock = [NSClassFromString(@"SBLockScreenManager") sharedInstance];
     BOOL on = uberFront() && ![lock isUILocked];
     if (on && !self.wasFront) self.since30 = nowEpoch(); // 切回 Uber：重新出現 30 秒
     self.wasFront = on;
     self.win.hidden = !UPShow(on, self.since30, nowEpoch(), self.menu || self.settings);
 }
+// 輕點任何浮框：全部消失，直到新派單或切回 Uber
+- (void)vanish { [self closeMenu]; [self closeSettings]; [self dismiss]; self.since30 = 0; self.win.hidden = YES; }
 - (void)beat {
     [self forceRest];
     if (self.busy) return;
