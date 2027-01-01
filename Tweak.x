@@ -106,6 +106,7 @@ static NSString *uiPath(void){ return [kDir stringByAppendingPathComponent:@"ui.
 @property(nonatomic, strong) NSDictionary *pending;         // 等著看有沒有接單的那張
 @property(nonatomic, strong) NSString *firstRead;      // 派單卡第一次讀到的值，要再讀到一樣的才判
 @property(nonatomic) double since30;                  // 這次浮框從何時開始出現
+@property(nonatomic) int font;                          // 字體大小 0/1/2
 @property(nonatomic) BOOL dot;                          // 平常只剩淡黑點
 @property(nonatomic) int hits, beats;
 @property(nonatomic) BOOL onTrip;                          // 畫面是取餐／外送中：不算等單
@@ -177,6 +178,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [root addSubview:self.tab];
     NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile:uiPath()];
     self.mini = [saved[@"mini"] boolValue];
+    self.font = saved[@"font"] ? [saved[@"font"] intValue] : 1;
     self.closed = [saved[@"closed"] boolValue];
     self.manualOnly = [saved[@"manual"] boolValue];
     self.boxY = [saved[@"boxY"] doubleValue];
@@ -212,12 +214,16 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 }
 - (void)save {
     [NSFileManager.defaultManager createDirectoryAtPath:kDir withIntermediateDirectories:YES attributes:nil error:NULL];
-    [@{@"mini": @(self.mini), @"closed": @(self.closed), @"fat": @(gFat), @"normal": @(gNormal), @"manual": @(self.manualOnly), @"boxY": @(self.boxY), @"delay": @(gDelay)}
+    [@{@"mini": @(self.mini), @"font": @(self.font), @"closed": @(self.closed), @"fat": @(gFat), @"normal": @(gNormal), @"manual": @(self.manualOnly), @"boxY": @(self.boxY), @"delay": @(gDelay)}
         writeToFile:uiPath() atomically:YES];
 }
 - (void)apply { // 依兩個開關更新外觀
     CGPoint at = self.button.center;
-    CGFloat d = self.dot ? 44 : self.mini ? 36 : 60; // 黑點：看起來 15，觸控範圍 44
+    CGFloat k = UPScale(self.font);
+    CGFloat d = self.dot ? 44 : (self.mini ? 36 : 60) * k; // 黑點：看起來 15，觸控範圍 44
+    self.button.titleLabel.font = [UIFont boldSystemFontOfSize:14 * k];
+    self.names.font = [UIFont boldSystemFontOfSize:11 * k];
+    self.box.titleLabel.font = [UIFont boldSystemFontOfSize:15 * k];
     self.button.bounds = CGRectMake(0, 0, d, d);
     self.button.center = at;
     self.button.layer.cornerRadius = d / 2;
@@ -267,6 +273,8 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [titles addObject:self.manualOnly ? @"自動判單：關（點一下開）" : @"自動判單：開（點一下關）"];
     [acts addObject:^{ self.manualOnly = !self.manualOnly; [self save]; [self say:self.manualOnly ? @"改成長按選「判讀這張」才判" : @"自動判單已開"]; }];
     [titles addObject:self.mini ? @"浮標放大" : @"浮標縮小"]; [acts addObject:^{ [self toggleMini]; }]; // 原本是雙擊
+    [titles addObject:[NSString stringWithFormat:@"字體：%@（點一下換）", @[@"標準", @"大", @"特大"][MIN(MAX(self.font, 0), 2)]]];
+    [acts addObject:^{ self.font = (self.font + 1) % 3; [self save]; [self apply]; [self say:[NSString stringWithFormat:@"字體：%@", @[@"標準", @"大", @"特大"][self.font]]]; }];
     [titles addObject:@"設定"]; [acts addObject:^{ [self openSettings]; }];
     [titles addObject:@"關閉浮標"]; [acts addObject:^{ [self closeFloat]; }];
     [titles addObject:@"🔄 重啟 SpringBoard"]; [acts addObject:^{ [self confirm:@"確定重啟 SpringBoard" then:^{ exit(0); }]; }]; // launchd 會自動拉起來
@@ -660,8 +668,8 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [self placeNames];
 }
 - (void)placeNames {
-    CGFloat w = 110, x = MIN(MAX(self.button.center.x - w / 2, 4), UIScreen.mainScreen.bounds.size.width - w - 4);
-    self.names.frame = CGRectMake(x, CGRectGetMaxY(self.button.frame) + 2, w, 14 * MIN(MAX(self.trips.count + 1, 1), 3));
+    CGFloat k = UPScale(self.font), w = 110 * k, x = MIN(MAX(self.button.center.x - w / 2, 4), UIScreen.mainScreen.bounds.size.width - w - 4);
+    self.names.frame = CGRectMake(x, CGRectGetMaxY(self.button.frame) + 2, w, 14 * k * MIN(MAX(self.trips.count + 1, 1), 3));
 }
 - (void)reset { // 送完一單或剛上線：長按選單裡點
     [self closeMenu];
@@ -693,10 +701,10 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     NSMutableParagraphStyle *mid = [NSMutableParagraphStyle new];
     mid.alignment = NSTextAlignmentCenter;
     NSMutableAttributedString *t = [[NSMutableAttributedString alloc] initWithString:[((errand || stacked || night) && tier >= 0 ? (tier == UPGrind ? @"不接" : @"接") : UPTierName(tier)) stringByAppendingString:@"\n"]
-        attributes:@{NSFontAttributeName: [UIFont boldSystemFontOfSize:34], NSForegroundColorAttributeName: UIColor.whiteColor,
+        attributes:@{NSFontAttributeName: [UIFont boldSystemFontOfSize:34 * UPScale(self.font)], NSForegroundColorAttributeName: UIColor.whiteColor,
                      NSParagraphStyleAttributeName: mid}];
     [t appendAttributedString:[[NSAttributedString alloc] initWithString:body
-        attributes:@{NSFontAttributeName: [UIFont boldSystemFontOfSize:16], NSForegroundColorAttributeName: UIColor.whiteColor,
+        attributes:@{NSFontAttributeName: [UIFont boldSystemFontOfSize:16 * UPScale(self.font)], NSForegroundColorAttributeName: UIColor.whiteColor,
                      NSParagraphStyleAttributeName: mid}]];
     [self.box setAttributedTitle:t forState:UIControlStateNormal];
     self.box.backgroundColor = tier == UPFat ? [UIColor colorWithRed:0 green:0.5 blue:0.2 alpha:0.95]

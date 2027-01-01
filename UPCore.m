@@ -183,6 +183,7 @@ int UPStackTier(double amount, double km, double card, BOOL errand, double delay
     return amount*60.0/UPStackMinutes(km,card,errand,delay) >= need-1e-9 ? UPNormalTier : UPGrind;
 }
 double UPDrop(double idleSec){ (void)idleSec; return 0; } // 0.7.0 拿掉等單降級
+double UPScale(int level){ return level == 0 ? 1.0 : level == 2 ? 1.5 : 1.25; }
 int UPLeft(double start, double cardMin, double now){ return (int)ceil(cardMin-(now-start)/60.0-1e-9); }
 static double pausedIn(NSArray *rests, double a, double b){
     double s=0;

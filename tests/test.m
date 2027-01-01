@@ -189,6 +189,7 @@ int main(void){
     CHECK(UPTier(50,4.7,280,250,0)==UPGrind);
     CHECK(UPTier(74,4.7,280,250,0)==UPNormalTier && UPTier(74,4.7,280,250,900)==UPNormalTier);
     CHECK(UPDrop(30)==0 && UPDrop(600)==0 && UPDrop(9999)==0); // 0.7.0：等單不降門檻
+    CHECK(UPScale(0)==1.0 && UPScale(1)==1.25 && UPScale(2)==1.5 && UPScale(9)==1.25 && UPScale(-1)==1.25);
     CHECK(UPLeft(1000,17,1000)==17 && UPLeft(1000,17,1061)==16 && UPLeft(1000,17,2020)==0 && UPLeft(1000,17,2200)==-3);
     {
         NSArray *tr=@[@{@"start":@1000000,@"amt":@60},@{@"start":@1001000,@"amt":@80}];
