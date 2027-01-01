@@ -187,8 +187,9 @@ int main(void){
     // 跟熊貓同一套
     CHECK(UPTier(107,4.7,280,250,0)==UPFat);
     CHECK(UPTier(50,4.7,280,250,0)==UPGrind);
-    CHECK(UPTier(74,4.7,280,250,0)==UPNormalTier && UPTier(74,4.7,280,250,900)==UPFat);
-    CHECK(UPDrop(30)==0 && UPDrop(600)==10 && UPDrop(9999)==20);
+    CHECK(UPTier(74,4.7,280,250,0)==UPNormalTier && UPTier(74,4.7,280,250,900)==UPNormalTier);
+    CHECK(UPDrop(30)==0 && UPDrop(600)==0 && UPDrop(9999)==0); // 0.7.0：等單不降門檻
+    CHECK(UPLeft(1000,17,1000)==17 && UPLeft(1000,17,1061)==16 && UPLeft(1000,17,2020)==0 && UPLeft(1000,17,2200)==-3);
     {
         NSArray *tr=@[@{@"start":@1000000,@"amt":@60},@{@"start":@1001000,@"amt":@80}];
         double got=0; int left=0;
@@ -206,7 +207,7 @@ int main(void){
     // 跨年夜加成版：12/31 17:00～24:00，卡片有寫加成才用卡片分鐘判
     CHECK(UPNightTier(96,17,34,1798707600,0)==UPNormalTier);   // 5.6/分
     CHECK(UPNightTier(90,17,34,1798707600,0)==UPGrind);        // 5.3/分
-    CHECK(UPNightTier(90,17,34,1798707600,1200)==UPNormalTier);// 等20分降到310
+    CHECK(UPNightTier(90,17,34,1798707600,1200)==UPGrind);      // 等單不降
     CHECK(UPNightTier(96,17,34,1798707599,0)==-1 && UPNightTier(96,17,34,1798732800,0)==-1);
     CHECK(UPNightTier(96,17,-1,1798707600,0)==-1 && UPNightTier(96,0,34,1798707600,0)==-1 && UPNightTier(-1,17,34,1798707600,0)==-1);
     CHECK([UPNightText(90,17,34,4.2,0) isEqualToString:@"$90　17分　4.2公里\n含加成$34\n每分鐘$5.2（今晚要5.5）\n差$4才接"]);

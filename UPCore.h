@@ -70,7 +70,8 @@ double UPStackMinutes(double km, double card, BOOL errand, double delay); // 雙
 int UPStackTier(double amount, double km, double card, BOOL errand, double delay, double need); // 只分接(普通)/不接(功德)
 NSString *UPStackText(double amount, double card, double km, BOOL errand, double delay, double need, int type);
 double UPJudgeMinutes(double km, double sysMin); // 自估＋(5−系統多給)：打電話上樓找錢
-double UPDrop(double idleSec); // 等單每 1 分門檻降 1，最多 20
+double UPDrop(double idleSec); // 固定 0：等單不降門檻
+int UPLeft(double start, double cardMin, double now); // 離卡片預估完成時間幾分；負的＝超時
 // 接單起一小時倒數，暫停時間不算。trips=[{start,amt}]，rests=[[起,訖]]（訖 0＝還在休）。沒有進行中的時段回 NO
 BOOL UPHour(NSArray *trips, NSArray *rests, double now, double *got, int *leftMin);
 // 判單框第二行起：金額公里分鐘、離肥單差、每分鐘賺、幾點送完、底線提醒。時薪不顯示

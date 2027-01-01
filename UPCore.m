@@ -182,7 +182,8 @@ int UPStackTier(double amount, double km, double card, BOOL errand, double delay
     if(amount<0 || km<0) return -1;
     return amount*60.0/UPStackMinutes(km,card,errand,delay) >= need-1e-9 ? UPNormalTier : UPGrind;
 }
-double UPDrop(double idleSec){ return MIN(MAX(floor(idleSec/60.0),0),20); }
+double UPDrop(double idleSec){ (void)idleSec; return 0; } // 0.7.0 拿掉等單降級
+int UPLeft(double start, double cardMin, double now){ return (int)ceil(cardMin-(now-start)/60.0-1e-9); }
 static double pausedIn(NSArray *rests, double a, double b){
     double s=0;
     for(NSArray *r in rests){

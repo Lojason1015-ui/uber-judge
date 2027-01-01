@@ -108,7 +108,7 @@ static NSString *uiPath(void){ return [kDir stringByAppendingPathComponent:@"ui.
 @property(nonatomic) double since30;                  // 這次浮框從何時開始出現
 @property(nonatomic) BOOL dot;                          // 平常只剩淡黑點
 @property(nonatomic) int hits, beats;
-@property(nonatomic) BOOL onTrip;                          // 畫面是取餐／外送中：不算等單、門檻不降
+@property(nonatomic) BOOL onTrip;                          // 畫面是取餐／外送中：不算等單
 @property(nonatomic) BOOL away, peeking, manualOnly; // manualOnly＝關掉自動判單
 @property(nonatomic, strong) NSString *lastKey;      // 目前畫面上已判過的卡
 @property(nonatomic) int gone;                       // 連續幾次沒看到卡
@@ -266,7 +266,6 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     if (self.trips.count) { NSDictionary *last = self.trips.lastObject; [titles addObject:@"取消最後一筆計時"]; [acts addObject:^{ [self endTrip:last done:NO]; }]; }
     [titles addObject:self.manualOnly ? @"自動判單：關（點一下開）" : @"自動判單：開（點一下關）"];
     [acts addObject:^{ self.manualOnly = !self.manualOnly; [self save]; [self say:self.manualOnly ? @"改成長按選「判讀這張」才判" : @"自動判單已開"]; }];
-    [titles addObject:@"等單歸零"]; [acts addObject:^{ [self reset]; }];
     [titles addObject:self.mini ? @"浮標放大" : @"浮標縮小"]; [acts addObject:^{ [self toggleMini]; }]; // 原本是雙擊
     [titles addObject:@"設定"]; [acts addObject:^{ [self openSettings]; }];
     [titles addObject:@"關閉浮標"]; [acts addObject:^{ [self closeFloat]; }];
@@ -334,12 +333,13 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     [NSFileManager.defaultManager createDirectoryAtPath:kDir withIntermediateDirectories:YES attributes:nil error:NULL];
     [self.trips writeToFile:[kDir stringByAppendingPathComponent:@"trips.plist"] atomically:YES];
 }
-- (void)startAt:(double)start shop:(NSString *)shop amt:(double)amt how:(NSString *)how {
+- (void)startAt:(double)start shop:(NSString *)shop amt:(double)amt min:(double)min how:(NSString *)how {
     if (self.resting) [self resume];
     [self goOnline];
     NSMutableDictionary *tr = [NSMutableDictionary dictionaryWithObject:@(start) forKey:@"start"];
     if (shop.length) tr[@"shop"] = shop;
     if (amt > 0) tr[@"amt"] = @(amt);
+    if (min > 0) tr[@"min"] = @(min);
     [self.trips addObject:tr];
     [self saveTrips];
     logAppend(UPTripLine(stamp(), @"開始", UPModeUber, (nowEpoch() - start) / 60));
@@ -374,8 +374,8 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     }
     [titles addObject:@"用最新截圖的時間"]; [titles addObject:@"返回"];
     [self list:titles pick:^(NSUInteger i){
-        if (i == 0) { NSDictionary *c = [self cardNear:nowEpoch()]; [self startAt:nowEpoch() shop:c[@"shop"] amt:[c[@"amt"] doubleValue] how:@""]; }
-        else if (i <= picked.count) { NSDictionary *c = picked[i - 1]; [self startAt:[c[@"at"] doubleValue] shop:c[@"shop"] amt:[c[@"amt"] doubleValue] how:@"存底："]; }
+        if (i == 0) { NSDictionary *c = [self cardNear:nowEpoch()]; [self startAt:nowEpoch() shop:c[@"shop"] amt:[c[@"amt"] doubleValue] min:[c[@"min"] doubleValue] how:@""]; }
+        else if (i <= picked.count) { NSDictionary *c = picked[i - 1]; [self startAt:[c[@"at"] doubleValue] shop:c[@"shop"] amt:[c[@"amt"] doubleValue] min:[c[@"min"] doubleValue] how:@"存底："]; }
         else if (i == picked.count + 1) [self fromScreenshot];
     }];
 }
@@ -393,7 +393,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     double ts = a.creationDate.timeIntervalSince1970;
     if (!a || nowEpoch() - ts > 3 * 3600) { [self say:@"找不到 3 小時內的截圖"]; return; }
     NSDictionary *c = [self cardNear:ts];
-    [self startAt:ts shop:c[@"shop"] amt:[c[@"amt"] doubleValue] how:@"截圖："];
+    [self startAt:ts shop:c[@"shop"] amt:[c[@"amt"] doubleValue] min:[c[@"min"] doubleValue] how:@"截圖："];
 }
 // ---------- 前景與接單偵測 ----------
 // 浮框只在 Uber 前景（且沒鎖屏）顯示；計時看的是開始時間，藏起來照算
@@ -482,7 +482,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
                 NSDictionary *p = self.pending; // 剛看過的單：畫面出現店名兩次＝接了
                 if (![p[@"shop"] length] || nowEpoch() - [p[@"at"] doubleValue] > 180) return;
                 self.hits = UPPickupSeen(text, p[@"shop"]) ? self.hits + 1 : 0;
-                if (self.hits >= 2) [self startAt:[p[@"at"] doubleValue] shop:p[@"shop"] amt:[p[@"amt"] doubleValue] how:@"自動："];
+                if (self.hits >= 2) [self startAt:[p[@"at"] doubleValue] shop:p[@"shop"] amt:[p[@"amt"] doubleValue] min:[p[@"min"] doubleValue] how:@"自動："];
             });
         });
     });
@@ -637,12 +637,16 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     int w = [self waited];
     double start = [self.trips.firstObject[@"start"] doubleValue];
     int run = self.trips.count ? (int)((nowEpoch() - start) / 60) : 0;
-    NSString *title = self.trips.count ? [NSString stringWithFormat:self.mini ? @"%d" : @"這單\n%d分", run]
+    double mins = [self.trips.firstObject[@"min"] doubleValue]; // 卡片寫的預估分鐘
+    int left = mins > 0 ? UPLeft(start, mins, nowEpoch()) : 0;
+    NSString *title = self.trips.count && mins > 0 ? [NSString stringWithFormat:self.mini ? @"%d" : left < 0 ? @"超時\n%d分" : @"剩\n%d分", self.mini ? left : abs(left)]
+        : self.trips.count ? [NSString stringWithFormat:self.mini ? @"%d" : @"這單\n%d分", run]
         : self.resting ? @"休息"
         : self.onTrip ? @"接單中"
         : self.mini ? [NSString stringWithFormat:@"%d", w] : [NSString stringWithFormat:@"等單\n%d分", w];
     [self.button setTitle:title forState:UIControlStateNormal];
-    self.button.backgroundColor = self.trips.count ? [UIColor colorWithRed:0 green:0.55 blue:0.25 alpha:0.95]
+    self.button.backgroundColor = self.trips.count && left < 0 ? [UIColor colorWithRed:0.85 green:0.1 blue:0.1 alpha:0.95] // 超時紅
+        : self.trips.count ? [UIColor colorWithRed:0 green:0.55 blue:0.25 alpha:0.95]
         : self.resting ? [UIColor colorWithWhite:0.4 alpha:0.95]
         : w >= 10 ? [UIColor colorWithRed:0.85 green:0.1 blue:0.1 alpha:0.95] // 紅
         : w >= 5 ? [UIColor colorWithRed:0.85 green:0.4 blue:0 alpha:0.95]    // 橘
