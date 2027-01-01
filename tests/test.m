@@ -225,6 +225,7 @@ int main(void){
     CHECK([UPSimpleText(46,8,1,280,UPFat,UPTypeNormal,1798732799,NO) rangeOfString:@"低於底線"].location==NSNotFound);
     CHECK([[UPCardLine(@"t",50,21,4.7,-1,UPTypeNormal,282,UPGrind) componentsSeparatedByString:@","] count]==26);
     { // 0.5.7
+        CHECK(UPTwoReads(nil,@"86/18/4.0")==0 && UPTwoReads(@"86/18/4.0",@"86/18/4.0")==1 && UPTwoReads(@"86/18/4.0",@"85/18/4.0")==-1);
         CHECK(UPBase(59,11)==48 && UPBase(59,-1)==59 && UPBase(-1,11)==-1);
         NSArray *f=[UPCardLine(@"t",86,18,4.0,18,UPTypeNormal,282,UPNormalTier) componentsSeparatedByString:@","];
         CHECK([[f objectAtIndex:3] isEqualToString:@"86"] && [[f objectAtIndex:6] isEqualToString:@"18"] && [[f objectAtIndex:15] isEqualToString:@"68"]);

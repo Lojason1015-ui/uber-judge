@@ -100,6 +100,7 @@ static NSString *uiPath(void){ return [kDir stringByAppendingPathComponent:@"ui.
 @property(nonatomic, strong) NSMutableArray *done, *rests;  // 24 小時內送完的單、暫停區間
 @property(nonatomic) double online, alerted;                // 連續上線起點（0＝沒在算）、上次提醒
 @property(nonatomic, strong) NSDictionary *pending;         // 等著看有沒有接單的那張
+@property(nonatomic, strong) NSString *firstRead;      // 派單卡第一次讀到的值，要再讀到一樣的才判
 @property(nonatomic) int hits, beats;
 @property(nonatomic) BOOL onTrip;                          // 畫面是取餐／外送中：不算等單、門檻不降
 @property(nonatomic) BOOL away, peeking, manualOnly; // manualOnly＝關掉自動判單
@@ -442,9 +443,16 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
                 if (card.isCard) {
                     self.gone = 0;
                     if (card.amount < 0 || card.km < 0 || card.minutes < 0) return; // 還在跳出來，下一輪再讀
-                    if (![UPCardKey(card) isEqualToString:self.lastKey]) [self show:card route:route];
+                    if (![UPCardKey(card) isEqualToString:self.lastKey]) {
+                        NSString *read = [NSString stringWithFormat:@"%@/%.0f", UPCardKey(card), card.bonus];
+                        int r = UPTwoReads(self.firstRead, read);
+                        self.firstRead = r == 1 ? nil : read;
+                        if (r == 1) [self show:card route:route];
+                        else if (r < 0) [self say:@"讀取異常"];
+                    }
                     return;
                 }
+                self.firstRead = nil;
                 if (!self.slowDue) return;
                 self.slowDue = NO;
                 self.onTrip = UPTripScreen(text);
