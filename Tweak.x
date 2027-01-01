@@ -106,7 +106,7 @@ static NSString *uiPath(void){ return [kDir stringByAppendingPathComponent:@"ui.
 @property(nonatomic, strong) NSDictionary *pending;         // 等著看有沒有接單的那張
 @property(nonatomic, strong) NSString *firstRead;      // 派單卡第一次讀到的值，要再讀到一樣的才判
 @property(nonatomic) double since30;                  // 這次浮框從何時開始出現
-@property(nonatomic) BOOL wasFront;
+@property(nonatomic) BOOL dot;                          // 平常只剩淡黑點
 @property(nonatomic) int hits, beats;
 @property(nonatomic) BOOL onTrip;                          // 畫面是取餐／外送中：不算等單、門檻不降
 @property(nonatomic) BOOL away, peeking, manualOnly; // manualOnly＝關掉自動判單
@@ -144,7 +144,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     self.button.titleLabel.font = [UIFont boldSystemFontOfSize:14];
     self.button.titleLabel.numberOfLines = 2;
     self.button.titleLabel.textAlignment = NSTextAlignmentCenter;
-    [self.button addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(vanish)]]; // 輕點就消
+    [self.button addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapButton)]]; // 輕點：縮成黑點／展開
     self.button.accessibilityLabel = @"UberJudge";
     [self.button addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(openMenu:)]];
     [self.button addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)]];
@@ -202,6 +202,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     NSDictionary *clk = [NSDictionary dictionaryWithContentsOfFile:[kDir stringByAppendingPathComponent:@"clock.plist"]];
     for (NSArray *r in clk[@"rests"]) [self.rests addObject:r];
     self.online = [clk[@"on"] doubleValue]; self.alerted = [clk[@"alerted"] doubleValue];
+    self.dot = YES;
     [self apply];
     self.timer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(beat) userInfo:nil repeats:YES];
     [NSTimer scheduledTimerWithTimeInterval:0.25 target:self selector:@selector(front) userInfo:nil repeats:YES]; // 切 App 立刻收
@@ -216,7 +217,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 }
 - (void)apply { // 依兩個開關更新外觀
     CGPoint at = self.button.center;
-    CGFloat d = self.mini ? 36 : 60;
+    CGFloat d = self.dot ? 44 : self.mini ? 36 : 60; // 黑點：看起來 15，觸控範圍 44
     self.button.bounds = CGRectMake(0, 0, d, d);
     self.button.center = at;
     self.button.layer.cornerRadius = d / 2;
@@ -400,12 +401,14 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
     if (self.busy && uberFront()) return; // 手動抓圖時自己藏、自己放回
     SBLockScreenManager *lock = [NSClassFromString(@"SBLockScreenManager") sharedInstance];
     BOOL on = uberFront() && ![lock isUILocked];
-    if (on && !self.wasFront) self.since30 = nowEpoch(); // 切回 Uber：重新出現 30 秒
-    self.wasFront = on;
-    self.win.hidden = !UPShow(on, self.since30, nowEpoch(), self.menu || self.settings);
+    if (!on) self.since30 = 0; // 切回只留黑點，不自己跳出來
+    self.win.hidden = !on;
+    BOOL dot = !UPShow(on, self.since30, nowEpoch(), self.menu || self.settings);
+    if (dot != self.dot) { self.dot = dot; if (dot) [self dismiss]; [self apply]; }
 }
-// 輕點任何浮框：全部消失，直到新派單或切回 Uber
-- (void)vanish { [self closeMenu]; [self closeSettings]; [self dismiss]; self.since30 = 0; self.win.hidden = YES; }
+// 輕點任何浮框：縮成淡黑點；點黑點展開 30 秒
+- (void)vanish { [self closeMenu]; [self closeSettings]; [self dismiss]; self.since30 = 0; [self front]; }
+- (void)tapButton { if (self.dot) { self.since30 = nowEpoch(); [self front]; } else [self vanish]; }
 - (void)beat {
     [self forceRest];
     if (self.busy) return;
@@ -617,6 +620,20 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 }
 - (int)waited { return (int)(MAX(-self.since.timeIntervalSinceNow, 0) / 60); }
 - (void)tick {
+    UIView *mark = [self.button viewWithTag:77];
+    if (!mark) {
+        mark = [UIView new]; mark.tag = 77; mark.userInteractionEnabled = NO;
+        mark.frame = CGRectMake(14.5, 14.5, 15, 15); mark.layer.cornerRadius = 7.5;
+        mark.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+        [self.button addSubview:mark];
+    }
+    mark.hidden = !self.dot;
+    if (self.dot) {
+        [self.button setTitle:@"" forState:UIControlStateNormal];
+        self.button.backgroundColor = UIColor.clearColor;
+        self.names.hidden = YES;
+        return;
+    }
     int w = [self waited];
     double start = [self.trips.firstObject[@"start"] doubleValue];
     int run = self.trips.count ? (int)((nowEpoch() - start) / 60) : 0;
