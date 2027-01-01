@@ -308,3 +308,8 @@ BOOL UPNear(NSArray *trips, double ts, double amt){
         if(fabs([[t objectForKey:@"start"] doubleValue]-ts)<180 && fabs([[t objectForKey:@"amt"] doubleValue]-amt)<1) return YES;
     return NO;
 }
+
+BOOL UPShotTaken(NSArray *trips, double ts){
+    for(NSDictionary *t in trips){ double s=[[t objectForKey:@"start"] doubleValue]; if(s>=ts-60 && s<=ts+600) return YES; }
+    return NO;
+}

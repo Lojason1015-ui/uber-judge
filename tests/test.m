@@ -287,6 +287,8 @@ int main(void){
     }
     { NSArray *l=[NSArray arrayWithObject:[NSDictionary dictionaryWithObjectsAndKeys:@1000,@"start",@85,@"amt",nil]]; // 同一單不重記
       CHECK(UPNear(l,1100,85) && !UPNear(l,1300,85) && !UPNear(l,1100,60) && !UPNear(nil,1,1)); }
+    { NSArray *l=[NSArray arrayWithObject:[NSDictionary dictionaryWithObject:@1000 forKey:@"start"]];
+      CHECK(UPShotTaken(l,1000) && UPShotTaken(l,500) && !UPShotTaken(l,300) && !UPShotTaken(l,1100) && !UPShotTaken(nil,1)); }
     printf("%d checks, %d failed\n", total, fails);
     [pool drain];
     return fails!=0;

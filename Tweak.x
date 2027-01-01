@@ -364,7 +364,7 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 - (void)endTrip:(NSDictionary *)tr done:(BOOL)done {
     double m = (nowEpoch() - [tr[@"start"] doubleValue]) / 60;
     if (done) [self.done addObject:@{@"start": tr[@"start"], @"amt": tr[@"amt"] ?: @0, @"min": @(m), @"end": @(nowEpoch())}];
-    while (self.done.count && [self.done.firstObject[@"start"] doubleValue] < nowEpoch() - 86400) [self.done removeObjectAtIndex:0];
+    while (self.done.count && [self.done.firstObject[@"start"] doubleValue] < nowEpoch() - 7 * 86400) [self.done removeObjectAtIndex:0];
     [self.trips removeObject:tr];
     [self saveTrips]; [self saveClock];
     logAppend(UPTripLine(stamp(), done ? @"送達" : @"取消", UPModeUber, m));
@@ -374,13 +374,14 @@ typedef UIImage *(*UPShot)(void) __attribute__((ns_returns_retained));
 }
 - (NSDictionary *)cardNear:(double)t {
     for (NSDictionary *c in self.cards.reverseObjectEnumerator)
-        if (fabs([c[@"at"] doubleValue] - t) < 300) return c;
+        if (!c[@"gone"] && fabs([c[@"at"] doubleValue] - t) < 300) return c;
     return nil;
 }
 - (void)chooseStart { // 沒自動抓到接單時：現在、存底派單卡、或截圖時間
     NSMutableArray *titles = [NSMutableArray arrayWithObject:@"現在開始"], *picked = [NSMutableArray array];
     double now = nowEpoch();
     for (NSDictionary *c in self.cards.reverseObjectEnumerator) {
+        if (c[@"gone"]) continue;
         if (picked.count >= 4 || now - [c[@"at"] doubleValue] > 3600) break;
         [picked addObject:c];
         [titles addObject:[NSString stringWithFormat:@"%@ $%.0f %@", hm([c[@"at"] doubleValue]), [c[@"amt"] doubleValue], c[@"shop"] ?: @""]];
@@ -469,11 +470,31 @@ static void saveShot(UIImage *img, UPCard c){ // 背景執行緒呼叫
         if (label) { [titles addObject:label]; [files addObject:all[i]]; }
     }
     if (from + 8 < all.count) [titles addObject:@"更早的"];
+    NSMutableArray *loose = [NSMutableArray array];
+    NSArray *took = [self.done arrayByAddingObjectsFromArray:self.trips];
+    for (NSString *n in all) {
+        NSDate *m = [fm attributesOfItemAtPath:[shotDir() stringByAppendingPathComponent:n] error:NULL].fileModificationDate;
+        if (m && !UPShotTaken(took, m.timeIntervalSince1970)) [loose addObject:n];
+    }
+    NSUInteger wipe = NSNotFound;
+    if (loose.count) { wipe = titles.count; [titles addObject:[NSString stringWithFormat:@"清掉沒接的（%lu張）", (unsigned long)loose.count]]; }
     [titles addObject:@"取消"];
     [self list:titles pick:^(NSUInteger i){
-        if (i < files.count) [self viewShot:[shotDir() stringByAppendingPathComponent:files[i]]];
+        if (i == wipe) [self confirm:[NSString stringWithFormat:@"刪掉沒接的%lu張（含沒補記的）", (unsigned long)loose.count] then:^{ [self dropShots:loose]; [self showShots:0]; }];
+        else if (i < files.count) [self viewShot:[shotDir() stringByAppendingPathComponent:files[i]]];
         else if (from + 8 < all.count && i == files.count) [self showShots:from + 8];
     }];
+}
+- (void)dropShots:(NSArray *)names { // 刪原圖；那張卡的紀錄只留時間（算進單量用）
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSString *n in names) {
+        NSString *p = [shotDir() stringByAppendingPathComponent:n];
+        double ts = [fm attributesOfItemAtPath:p error:NULL].fileModificationDate.timeIntervalSince1970;
+        for (NSUInteger i = 0; i < self.cards.count; i++)
+            if (fabs([self.cards[i][@"at"] doubleValue] - ts) < 30) self.cards[i] = @{@"at": self.cards[i][@"at"], @"gone": @YES};
+        [fm removeItemAtPath:p error:NULL];
+    }
+    [self.cards writeToFile:[kDir stringByAppendingPathComponent:@"cards.plist"] atomically:YES];
 }
 - (void)viewShot:(NSString *)path { // 全螢幕看原圖，點一下關
     UIImage *img = [UIImage imageWithContentsOfFile:path];
@@ -492,15 +513,16 @@ static void saveShot(UIImage *img, UPCard c){ // 背景執行緒呼叫
     double ts = [[NSFileManager.defaultManager attributesOfItemAtPath:path error:NULL].fileModificationDate timeIntervalSince1970];
     double amt = p.count == 4 ? MAX([p[1] doubleValue], 0) : 0, min = p.count == 4 ? MAX([p[3] doubleValue], 0) : 0;
     CGRect s = v.bounds;
-    NSArray *names = @[@"用這張開始計時", @"補記這單（已送完）"];
+    NSArray *names = @[@"用這張開始計時", @"補記這單（已送完）", @"刪這張"];
     for (NSUInteger i = 0; i < names.count; i++) {
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-        b.frame = CGRectMake(16, s.size.height - 140 + i * 56, s.size.width - 32, 48);
+        b.frame = CGRectMake(16, s.size.height - 196 + i * 56, s.size.width - 32, 48);
         b.layer.cornerRadius = 10;
         b.backgroundColor = [UIColor colorWithRed:0 green:0.45 blue:0.9 alpha:0.97];
         b.titleLabel.font = [UIFont boldSystemFontOfSize:18];
         [b setTitle:names[i] forState:UIControlStateNormal];
-        [b addAction:[UIAction actionWithHandler:^(UIAction *a){ [weakV removeFromSuperview]; [self addFromShot:ts amt:amt min:min done:i == 1]; }] forControlEvents:UIControlEventTouchUpInside];
+        [b addAction:[UIAction actionWithHandler:^(UIAction *a){ [weakV removeFromSuperview]; if (i == 2) [self confirm:@"刪掉這張（救不回來）" then:^{ [self dropShots:@[path.lastPathComponent]]; [self showShots:0]; }];
+            else [self addFromShot:ts amt:amt min:min done:i == 1]; }] forControlEvents:UIControlEventTouchUpInside];
         [v addSubview:b];
     }
     [self.button.superview addSubview:v];
