@@ -1,0 +1,2 @@
+48b0078894784cee12730ecbe4d76926c167caa20a2010b3af1e4ce7d2d834f8  com.pandajudge.goal_1.0.1_iphoneos-arm64e.deb
+commit e120de43b6ac6f2f78597da408b974270bcd3bbc
