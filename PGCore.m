@@ -90,7 +90,7 @@ BOOL PGOfficial(NSString *text, PGPlan *p, int *n, int *reward){
     NSString *mmdd=[fmt(@"MMdd") stringFromDate:[NSDate dateWithTimeIntervalSince1970:[p from]]];
     if(!first([NSString stringWithFormat:@"(\\$\\s*%d\\s*_?\\s*%@)(?![0-9])",[p top],mmdd],t)) return NO;
     NSString *label=first(@"達成\\s*([0-9]{1,3})\\s*件數",t), *big=first(@"^\\s*([0-9]{1,3})\\s*$",t);
-    NSString *money=first(@"\\$\\s*([0-9]{1,5})\\.00\\s*(?:\\n[^$]*)?達成\\s*[0-9]",t) ?: first(@"^\\s*[0-9]{0,3}\\s*\\$\\s*([0-9]{1,5})\\.00\\s*$",t);
+    NSString *money=first(@"\\$\\s*([0-9]{1,5})\\.00\\s*(?:\\n[^$]*)?達成\\s*[0-9]",t);
     if(!label || !money) return NO;
     int l=[label intValue], g=[money intValue];
     // 大數字和「達成N件數」不同（或大數字沒讀到）：信跟獎金對得上的那個

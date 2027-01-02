@@ -1,6 +1,6 @@
 Package: com.pandajudge.goal
 Name: PandaGoal
-Version: 1.0.0
+Version: 1.0.1
 Architecture: iphoneos-arm
 Description: 熊貓達標欄（只顯示，唯讀 PandaJudge 紀錄）
 Maintainer: PandaJudge

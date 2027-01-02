@@ -54,6 +54,8 @@ int main(void){
     CHECK(!PGOfficial([page("5","$115.00","5") stringByReplacingOccurrencesOfString:@"$1500_0102" withString:@"$300_0102"],p,&n,&g));  // 別的活動
     CHECK(!PGOfficial([page("5","$115.00","5") stringByReplacingOccurrencesOfString:@"$1500_0102" withString:@"$1500_0103"],p,&n,&g)); // 別天
     CHECK(!PGOfficial(@"$1500_0102\n所有目標\n目標 #12\n$290.00\n於任務區間再達成 18 單。",p,&n,&g) && !PGOfficial(nil,p,&n,&g));
+    CHECK(!PGOfficial(page("12","","12"),p,&n,&g)); // 獎勵金額沒讀到：不可拿下面的 $1,500 頂替
+    CHECK(PGOfficial([page("","","12") stringByReplacingOccurrencesOfString:@"達成12" withString:@"$215.00\n12\n達成12"],p,&n,&g) && n==12 && g==215); // 左右順序顛倒
     // 橫條
     CHECK([PGBar(1019,p,12,215,@"官方",s+10) isEqualToString:@"本時段 今天1234元｜達標12單 215元(官方)｜再2單→240"]);
     CHECK(HAS(PGBar(0,p,70,1500,@"估",s+10),@"到頂了") && HAS(PGBar(0,p,12,200,@"官方",s+10),@"階梯不符"));
