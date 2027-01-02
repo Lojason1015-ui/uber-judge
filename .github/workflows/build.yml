@@ -1,0 +1,50 @@
+name: build
+on:
+  push:
+    branches: [panda-goal]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  deb:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: brew install ldid dpkg make
+      - name: Get RootHide Theos
+        run: git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
+      - name: Build
+        run: |
+          export THEOS="$HOME/theos" PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
+          make clean package FINALPACKAGE=1
+      - name: Check arm64e new ABI
+        run: |
+          mkdir out && dpkg-deb -x packages/*.deb out
+          python3 - "$(find out -name PandaGoal.dylib)" <<'PY'
+          import struct, sys
+          b = open(sys.argv[1], 'rb').read()
+          off = struct.unpack('>I', b[16:20])[0] if b[:4] == b'\xca\xfe\xba\xbe' else 0
+          cpu, sub = struct.unpack('<II', b[off+4:off+12])
+          print(hex(cpu), hex(sub))
+          assert cpu == 0x100000c and sub & 0xffffff == 2 and sub & 0x80000000, "not new-ABI arm64e"
+          PY
+          shasum -a 256 packages/*.deb; ls -l packages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ matrix.os }}
+          path: packages/*.deb
+      - name: publish to panda-goal-build branch
+        if: github.ref == 'refs/heads/panda-goal'
+        run: |
+          mkdir pub && cp packages/*.deb pub/ && cd pub
+          (shasum -a 256 *.deb; echo "commit $GITHUB_SHA") > BUILD.txt
+          git init -q -b panda-goal-build
+          git config user.name github-actions
+          git config user.email actions@users.noreply.github.com
+          git add -A && git commit -qm "build $GITHUB_SHA"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" panda-goal-build
